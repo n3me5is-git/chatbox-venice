@@ -1,5 +1,11 @@
 # Changelog — Chatbox Venice
 
+## 1.57.6
+
+- Fix Venice Studio background removal and image upscaling, with previews of the selected source image.
+- Preload chat attachments in the image editing approval and save image utility results in the chat.
+- Use Venice Studio image utilities, video enhancement, voice tools and transcription from Work chats.
+
 ## 1.57.5
 
 - Add a direct HTTP URL for opted-in Venice MCP endpoints, with streaming, 50 MiB binary transfers and support for larger base64 video requests.

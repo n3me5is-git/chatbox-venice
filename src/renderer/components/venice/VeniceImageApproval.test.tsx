@@ -27,6 +27,24 @@ it('does not silently choose the first model when no name was supplied', async (
   fireEvent.click(screen.getByRole('button', { name: "Cancel" })); expect(await result!).toBeNull()
 })
 
+it('preloads the chat source in an editable image request and confirms with its bytes', async () => {
+  const edit = { modelId: 'editor', displayName: 'Image Editor', vendorMetadata: { veniceType: 'inpaint' },
+    capabilities: { aspectRatio: null, inputReferences: { min: 1, max: 5 } } }
+  const source = new File(['hello'], 'source.png', { type: 'image/png' })
+  render(<MantineProvider><NiceModal.Provider /></MantineProvider>)
+  let result: Promise<unknown>
+  act(() => {
+    result = NiceModal.show(VeniceImageApproval, { models: [edit], sourceFiles: [source], request: {
+      operation: 'edit', modelId: edit.modelId, prompt: 'Remove the sticker', count: 1,
+    } })
+  })
+  expect(await screen.findByText('source.png')).toBeTruthy()
+  const button = screen.getByRole('button', { name: 'Confirm and generate' }) as HTMLButtonElement
+  expect(button.disabled).toBe(false)
+  fireEvent.click(button)
+  expect(await result!).toMatchObject({ modelId: edit.modelId, referenceImages: ['data:image/png;base64,aGVsbG8='] })
+})
+
 it('clears the previous searchable model when reopening after resetting approvals',async()=>{
  render(<MantineProvider><NiceModal.Provider/></MantineProvider>);let result:Promise<unknown>
  act(()=>{result=NiceModal.show(VeniceImageApproval,{models,request:{modelId:'gpt-flare-image',prompt:'first',count:1}})})

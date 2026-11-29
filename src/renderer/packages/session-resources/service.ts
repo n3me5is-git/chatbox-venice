@@ -30,6 +30,19 @@ function messageResources(message:Message,messageId:string):SessionResource[]{
   if(html)output.push({id:'message:'+messageId,path:'chat/'+messageId+'.html',name:'Chat artifact.html',mime:'text/html',origin:'message',messageId,deliverable:true})
   return output
 }
+export async function listSessionMessageAttachments(sessionId: string, messageId: string, signal?: AbortSignal) {
+  await assertSession(sessionId)
+  const store = platform.getSessionRowStore()
+  await store.initialize()
+  const data = await store.readMessages({ sessionId, messageIds: [messageId] })
+  const message = data?.messages.find(row => row.messageId === messageId)?.message
+  if (message?.role !== 'user') return []
+  const removed = new Set((await sessionFiles.index(sessionId)).removed)
+  await assertSession(sessionId)
+  signal?.throwIfAborted()
+  return messageResources(message, messageId).filter(item => item.origin === 'attachment' &&
+    !removed.has(item.id) && !removed.has('key:' + item.key))
+}
 /** Bounded payload batches traverse all branch subtrees; no transcript is retained. */
 async function scanMessagesSnapshot(id:string,signal:AbortSignal|undefined,found:SessionResource[]){
   const store=platform.getSessionRowStore();await store.initialize()

@@ -8,18 +8,20 @@ import { readMediaBytes,mediaDataUrl } from '@shared/providers/definitions/model
 import platform from '@/platform'
 import { queryClient } from '@/stores/queryClient'
 import { assertVeniceEnabled } from '@shared/providers/definitions/models/venice/options'
+import type { ImageGeneration } from '@shared/types'
 export async function fetchImageToolCatalog(configuration=veniceConfiguration()){
  assertVeniceEnabled(configuration.options);if(!configuration.apiKey)throw Error('Configure a Venice API key first')
  const response=await(await createModelDependencies()).request.apiRequest({url:(configuration.apiHost||'https://api.venice.ai/api/v1').replace(/\/+$/,'')+'/models?type=upscale',method:'GET',headers:{Authorization:'Bearer '+configuration.apiKey},useProxy:false})
  if(!response.ok)throw Error('Unable to load current image tool pricing')
  const data=await response.json();if(!Array.isArray(data.data))throw Error('Invalid Venice model catalog');return data.data as MediaCatalogItem[]
 }
-export async function runVeniceImageTool(input:{file:File;operation:ImageOperation;scale?:2|4;creativity?:number;protection?:string;title:string;catalog?:MediaCatalogItem[]},signal:AbortSignal){
+export async function runVeniceImageTool(input:{file:File;operation:ImageOperation;scale?:2|4;creativity?:number;protection?:string;title:string;catalog?:MediaCatalogItem[];source?:ImageGeneration['source'];onRecordCreated?:(record:ImageGeneration)=>Promise<void>},signal:AbortSignal){
  const vault=vaultRuntimeFor(platform),storage=platform.getImageGenerationStorage(),configuration=veniceConfiguration()
  const current=input.operation==='upscale'?await fetchImageToolCatalog(configuration):[]
+ const { request } = await createModelDependencies()
  return processVeniceImage({...input,metadata:current.find(model=>model.type==='upscale')?.model_spec},configuration,{
   ensure:async scope=>{await storage.initialize();const available=await vault.available();if(!available&&(platform.type!=='web'||scope!=='public'))throw Error('Device encryption is unavailable');if(available)await vault.keys.key(scope)},
-  create:record=>storage.create(record),
+  create:async record=>{await storage.create(record);await input.onRecordCreated?.(record)},
   update:async(id,patch)=>{const result=await storage.update(id,patch);void queryClient.invalidateQueries({queryKey:['image-generation-list']});void queryClient.invalidateQueries({queryKey:['image-generation',id]});return result},
   save:async(record,response,mime,signal)=>{
    const key=`picture:image-gen:${record.id}:${crypto.randomUUID()}`
@@ -27,5 +29,5 @@ export async function runVeniceImageTool(input:{file:File;operation:ImageOperati
    else {const bytes=await readMediaBytes(response);try{signal.throwIfAborted();await platform.setStoreBlob(key,mediaDataUrl(bytes,mime))}finally{bytes.fill(0)}}
    return key
   },
- },(await createModelDependencies()).request.apiRequest,signal)
+ },request.apiRequest.bind(request),signal)
 }

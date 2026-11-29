@@ -9,7 +9,7 @@ export async function requestSessionImageChoice(sessionId: string, request: Requ
   const template = policy.image(sessionId)
   const id = resolved.modelId || (!resolved.requiresChoice ? template?.modelId : undefined)
   const model = models.find(model => model.modelId === id)
-  if (model && !model.capabilities?.inputReferences?.min) {
+  if (model && !model.capabilities?.inputReferences?.min && !request.operation && !request.referencePaths?.length && !request.useLatestAttachments) {
     const choice: ImageChoice = { modelId: model.modelId, prompt: request.prompt, aspectRatio: 'auto', referenceImages: [], ...(template?.modelId === model.modelId ? template : {}), ...(request.aspectRatio?{aspectRatio:request.aspectRatio}:{}), ...(request.extraBody?{extraBody:mergeExtraBody(template?.modelId===model.modelId?template.extraBody||{}:{},request.extraBody)}:{}), count: request.count }
     if (policy.allows(sessionId, imageApprovalDescriptor(choice))) return { choice, automatic: true }
   }

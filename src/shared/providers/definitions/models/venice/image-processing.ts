@@ -9,7 +9,7 @@ export interface ImageProcessingStore {
  ensure(scope:string):Promise<void>;create(record:ImageGeneration):Promise<void>;update(id:string,patch:Partial<ImageGeneration>):Promise<unknown>;
  save(record:ImageGeneration,response:Response,mime:string,signal:AbortSignal):Promise<string>
 }
-export async function processVeniceImage(input:{file:File;operation:ImageOperation;scale?:2|4;creativity?:number;protection?:string;title:string;metadata?:Record<string,unknown>},configuration:{apiKey:string;apiHost?:string;options:VeniceOptions},store:ImageProcessingStore,request:RequestAdapter['apiRequest'],signal:AbortSignal):Promise<ImageGeneration>{
+export async function processVeniceImage(input:{file:File;operation:ImageOperation;scale?:2|4;creativity?:number;protection?:string;title:string;source?:ImageGeneration['source'];metadata?:Record<string,unknown>},configuration:{apiKey:string;apiHost?:string;options:VeniceOptions},store:ImageProcessingStore,request:RequestAdapter['apiRequest'],signal:AbortSignal):Promise<ImageGeneration>{
  signal.throwIfAborted();assertVeniceEnabled(configuration.options)
  if(!configuration.apiKey.trim())throw Error('Configure a Venice API key first')
  requireModelPrivacy(input.metadata,configuration.options.privacyFilter)
@@ -20,7 +20,7 @@ export async function processVeniceImage(input:{file:File;operation:ImageOperati
  if(input.operation==='upscale'&&(dimensions.width<256||dimensions.height<256||dimensions.width*dimensions.height>=16777216))throw Error('Upscaling requires at least 256 × 256 pixels and fewer than 16 megapixels')
  if(input.scale!==undefined&&![2,4].includes(input.scale)||input.creativity!==undefined&&(!Number.isFinite(input.creativity)||input.creativity<0||input.creativity>0.02))throw Error('Invalid upscaling options')
  await store.ensure(input.protection||'public');signal.throwIfAborted()
- const record:ImageGeneration={id:crypto.randomUUID(),prompt:input.title,referenceImages:[],generatedImages:[],createdAt:Date.now(),model:{provider:'venice',modelId:'venice-'+input.operation},status:'generating',protection:input.protection,imageGenerateNum:1}
+ const record:ImageGeneration={id:crypto.randomUUID(),prompt:input.title,referenceImages:[],generatedImages:[],createdAt:Date.now(),model:{provider:'venice',modelId:'venice-'+input.operation},status:'generating',protection:input.protection,imageGenerateNum:1,source:input.source}
  await store.create(record)
  try{
   const body=new FormData();body.set('image',input.file)

@@ -35,7 +35,7 @@ export async function extendSessionWorkTools({ sessionId, settings, messages, ba
         return execute(...args)
       } : undefined }
     }
-    instructions += '\nUse venice_image for Venice image generation/editing. Resolve an explicitly requested model name with its live catalog; do not substitute another model. The tool enforces the human-selected chat approval policy: ask by default, remember similar requests, or explicitly automatic. A dialog resolves model ambiguity, required references and per-call options. Only the human can change that policy in the app. Use venice_media for other Venice media. Do not install an external server or bypass these native tools.\n'
+    instructions += '\nUse venice_image for Venice image generation and visual edits. Use action edit to preload the latest attached images, or supply exact reference_paths from session_file list for earlier files. Resolve explicit model names through the live catalog; review a compatible variant before making a paid call. Use venice_image_tools remove_background or upscale for dedicated image utilities. Use venice_media catalog and validate for video (including enhancement), music, effects, speech, transcription and voice conversion; pass workspace files using file_path or references as documented. Use venice_voices for compatible ElevenLabs public voices and voice cloning. Only the human can set the approval policy in the app. Check an existing job or explain its error before asking about a new paid request.\n'
   }
 
   if (settings.provider === 'openai-sub-unofficial') {
