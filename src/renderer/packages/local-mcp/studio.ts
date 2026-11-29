@@ -5,7 +5,9 @@ import {ModelProviderEnum} from '@shared/types'
 import {assertImageToolOptions,assertMediaToolOptions} from '@shared/providers/definitions/models/venice/call-options'
 import {privacyAllowed} from '@shared/providers/definitions/models/venice/privacy'
 import {audioQueueCapabilities,mediaCategory,supportsMediaKind,validateAudioQuote,validateMediaRequest} from '@shared/providers/definitions/models/venice/media-capabilities'
-import {mediaEnabled} from '@shared/providers/definitions/models/venice/media'
+import {mediaEnabled, readMediaBytes} from '@shared/providers/definitions/models/venice/media'
+import {elevenVoiceId, publicVoicePreviewUrl, searchPublicVoices, supportsElevenLabsLibrary, voiceLibraryFilters} from '@shared/providers/definitions/models/venice/voice-library'
+import {topazVideoControls} from '@shared/providers/definitions/models/venice/topaz-video'
 import {buildVeniceImageRequest} from '@shared/providers/definitions/models/venice/image-request'
 import {voiceFileDuration,validateVoiceDuration} from '@/packages/voice-file'
 import {describeStudioImage,describeStudioMedia,studioKinds,studioWorkflow,type StudioKind} from './studio-contract'
@@ -72,6 +74,42 @@ export function lockedStudioCatalogTools(grant: LocalMCPGrant, signal: AbortSign
   }
 }
 
+export function applicationVoiceLibraryTool(grant: LocalMCPGrant, signal: AbortSignal, locked = false) {
+  return tool({
+    description: 'Search the APIMODELS public ElevenLabs voice catalog for a compatible Venice Studio model with its exact model ID. Filter by language code, gender or source, sort, and paginate using nextPage. For playable public previews, pass the returned voice id and previewUrl using action preview. Use the chosen id in venice_studio options.voice. Venice controls which public voices your account can synthesize.',
+    inputSchema: z.object({
+      action: z.enum(['search', 'preview']),
+      model: z.string().min(1).max(256),
+      filters: voiceLibraryFilters.optional(),
+      voiceId: elevenVoiceId.optional().describe('Voice id returned by search. Required for preview.'),
+      previewUrl: z.string().max(1024).optional().describe('Exact previewUrl returned by search. Required for preview.'),
+    }).strict(),
+    execute: async input => {
+      const catalog = studioCatalog(grant, signal, locked)
+      const selected = (await catalog.media()).find(item => item.id === input.model)
+      if (!supportsElevenLabsLibrary(selected)) throw Error('Choose an available ElevenLabs model that accepts custom voice IDs')
+      if (input.action === 'search') return searchPublicVoices(input.filters ?? {}, signal)
+      if (!input.voiceId || !input.previewUrl) throw Error('Provide voiceId and previewUrl from the search result')
+      const previewUrl = publicVoicePreviewUrl(input.previewUrl, input.voiceId)
+      if (!previewUrl) throw Error('Provide the exact public preview URL for this voice from search')
+      const response = await fetch(previewUrl, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), credentials: 'omit',
+        redirect: 'error', referrerPolicy: 'no-referrer',
+      })
+      if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'audio/mpeg') {
+        await response.body?.cancel()
+        throw Error('The public voice preview is temporarily unavailable')
+      }
+      const bytes = await readMediaBytes(response, 2 * 1024 * 1024)
+      try {
+        let raw = ''
+        for (let start = 0; start < bytes.length; start += 8192) raw += String.fromCharCode(...bytes.subarray(start, start + 8192))
+        return { voiceId: input.voiceId, previewUrl, mimeType: 'audio/mpeg', data: btoa(raw) }
+      } finally { bytes.fill(0) }
+    },
+  })
+}
+
 const references=z.object({image_url:z.string().optional(),end_image_url:z.string().optional(),reference_image_urls:z.array(z.string()).max(16).optional(),video_url:z.string().optional(),reference_video_urls:z.array(z.string()).max(8).optional(),reference_audio_urls:z.array(z.string()).max(8).optional(),audio_url:z.string().optional()}).strict()
 const imageIsRunning = (status: string) => status === 'pending' || status === 'generating'
 function waitForImagePoll(ms: number, signal: AbortSignal) {
@@ -115,6 +153,13 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
       if (!input.kind || !input.model) throw Error('Provide kind and the exact model ID from the catalog')
       return { ...await describe(input.kind, input.model), access }
     }
+    const ownedVoices = async () => {
+      if (!grant.endpointId) return []
+      const legacy = new Set((await temporaryMCPEntries()).filter(item => item.endpointId === grant.endpointId).flatMap(item => item.voices ?? []))
+      return (await veniceMediaService.listVoices(input.model)).filter(voice =>
+        voice.mcpEndpointId === grant.endpointId || !voice.mcpEndpointId && legacy.has(voice.id))
+    }
+    if (input.action === 'voices') return (await ownedVoices()).map(({ id, model, name, expiresAt }) => ({ id, model, name, expiresAt }))
     const id=await context(input.sessionId);await assert(id)
     const approve=async()=>{
       const review=JSON.stringify({action:input.action,kind:input.kind,model:input.model,prompt:input.prompt,options:input.options,referencePaths:input.referencePaths,references:input.references,filePath:input.filePath,count:input.count,aspectRatio:input.aspectRatio})
@@ -128,25 +173,32 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
     } })
     const summary=(row:Awaited<ReturnType<typeof record>>)=>({id:row.id,kind:row.kind,model:row.model,status:row.status,text:row.text,error:row.error,localAvailable:!!row.blobKey,remoteCleaned:row.remoteCleaned,
       ...(grant.permissions.readFiles && row.blobKey ? { download: download(row.id) } : {})})
-    if(input.action==='voices'){const owned=(await temporaryMCPEntries()).find(item=>item.id===id)?.voices||[];return (await veniceMediaService.listVoices(input.model)).filter(voice=>owned.includes(voice.id)).map(({id,model,name,expiresAt})=>({id,model,name,expiresAt}))}
     if(['generate','clone_voice','resume','remove_voice','cleanup_remote'].includes(input.action)&&!input.request_id)throw Error('Paid or destructive operations require a stable request_id')
     const work=async()=>{
       if(input.action==='remove_voice'){
-        const entry=(await temporaryMCPEntries()).find(item=>item.id===id);if(!input.id||!entry?.voices?.includes(input.id))throw Error('Voice handle is not owned by this endpoint')
-        await approve();await veniceMediaService.removeVoice(input.id);await mutateTemporaryMCPEntries(items=>items.map(item=>item.id===id?{...item,voices:item.voices?.filter(voice=>voice!==input.id)}:item));return {removedLocally:true,remote:'Expires according to Venice voice-cloning retention; no immediate deletion API is documented'}
+        const voice = (await ownedVoices()).find(item => item.id === input.id)
+        if (!voice) throw Error('Voice handle is not owned by this endpoint')
+        await approve()
+        await veniceMediaService.removeVoice(voice.id)
+        if (!voice.mcpEndpointId) await mutateTemporaryMCPEntries(items => items.map(item =>
+          item.endpointId === grant.endpointId && item.voices?.includes(voice.id) ? { ...item, voices: item.voices.filter(id => id !== voice.id) } : item))
+        return {removedLocally:true,remote:'Expires according to Venice voice-cloning retention; no immediate deletion API is documented'}
       }
       if(input.action==='clone_voice'){
         if(!input.model||!input.filePath)throw Error('Choose a model and an uploaded sample')
-        // Keep handles bound to temporary contexts so a router never lists an existing personal voice.
-        if(!(await temporaryMCPEntries()).some(item=>item.id===id))throw Error('Create a temporary workspace for voice cloning')
-        if(!(await media()).some(model=>model.id===input.model))throw Error('Voice-cloning model is not available to this endpoint')
-        await approve();const voice=await veniceMediaService.createVoice(input.model,await file(grant,id,input.filePath,signal),input.prompt,signal)
-        await mutateTemporaryMCPEntries(items=>items.map(item=>item.id===id?{...item,voices:[...(item.voices||[]),voice.id]}:item));return {id:voice.id,model:voice.model,name:voice.name,expiresAt:voice.expiresAt,remote:'Expires according to Venice retention; local cleanup does not remove the remote voice immediately'}
+        if (!grant.endpointId) throw Error('Voice cloning requires an app-wide endpoint with a stable ID')
+        const spec = (await media()).find(model => model.id === input.model)?.model_spec?.voice_cloning
+        if (!spec) throw Error('Voice-cloning model is not available to this endpoint')
+        const sample = await file(grant, id, input.filePath, signal)
+        validateVoiceDuration(await voiceFileDuration(sample, signal), spec.min_sample_seconds || 5, spec.max_sample_seconds || 300)
+        await approve()
+        const voice = await veniceMediaService.createVoice(input.model, sample, input.prompt, signal, grant.endpointId)
+        return {id:voice.id,model:voice.model,name:voice.name,expiresAt:voice.expiresAt,remote:'Expires according to Venice retention; local cleanup does not remove the remote voice immediately'}
       }
       if(input.action==='generate'||input.action==='quote'||input.action==='validate'){
         if(!input.kind||!input.model)throw Error('Select kind and exact model ID from catalog')
         const options={...input.options};assertMediaToolOptions(input.kind,options)
-        if (input.action !== 'quote' && !['transcription','voice-conversion'].includes(input.kind) && !input.prompt.trim()) throw Error('Provide a prompt.')
+        if (input.kind === 'image' && input.action !== 'quote' && !input.prompt.trim()) throw Error('Provide a prompt.')
         if (input.kind !== 'image' && input.action === 'generate' && !mediaEnabled(input.kind, config.options)) throw Error('This Venice media module is disabled')
         if (input.kind !== 'image' && input.referencePaths.length) throw Error('Use references or filePath for this media kind.')
         if (input.kind === 'image' && (input.filePath || input.references)) throw Error('Use referencePaths for image inputs.')
@@ -174,6 +226,9 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
         const kind = input.kind
         const selected = (await media()).find(model => model.id === input.model && supportsMediaKind(model, kind))
         if (!selected) throw Error('Media model is not available for this category')
+        if (input.action !== 'quote' && !['transcription','voice-conversion'].includes(kind) && !topazVideoControls(selected) && !input.prompt.trim()) {
+          throw Error('Provide a prompt.')
+        }
         const queuedAudio = kind === 'music' || kind === 'sound-effects' || kind === 'speech' && selected.type === 'music'
         if (queuedAudio && input.action === 'quote') validateAudioQuote(selected, options)
         const audioRefs = queuedAudio ? audioQueueCapabilities(selected).references : undefined

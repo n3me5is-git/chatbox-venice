@@ -17,6 +17,7 @@ export function ApplicationMCPSettings(){
   const [knowledgeCollectionIds,setKnowledgeCollectionIds]=useState<number[]>([])
   const [knowledgeFilePaths,setKnowledgeFilePaths]=useState(false)
   const [veniceSearch,setVeniceSearch]=useState(false)
+  const [veniceRaw,setVeniceRaw]=useState(false)
   const [accessToken,setAccessToken]=useState(newMCPAccessToken),[rememberToken,setRememberToken]=useState(false)
   const [profiles,setProfiles]=useState<LocalMCPProfile[]>([]),[editingId,setEditingId]=useState<string|null>(null)
   const [autoStart,setAutoStart]=useState(false),[keepWhileLocked,setKeepWhileLocked]=useState(false)
@@ -31,7 +32,7 @@ export function ApplicationMCPSettings(){
   const canUseVenice = privacy !== 'auto' || allProviders || providers.includes('venice')
   const resetEditing = () => {
     setEditingId(null);setAutoStart(false);setKeepWhileLocked(false);setAllowOperationsWhileLocked(false)
-    setAccessToken(newMCPAccessToken());setRememberToken(false);setKnowledgeFilePaths(false);setVeniceSearch(false)
+    setAccessToken(newMCPAccessToken());setRememberToken(false);setKnowledgeFilePaths(false);setVeniceSearch(false);setVeniceRaw(false)
   }
   const edit = (profile: LocalMCPProfile) => run(async () => {
     const app=profile.application!
@@ -39,7 +40,7 @@ export function ApplicationMCPSettings(){
     setPermissions(profile.permissions);setPrivacy(app.privacy);setManage(app.manageChats)
     setConversations(app.conversations);setAutomaticStudio(app.automaticStudio);setExternalTools(app.externalTools)
     setAllProviders(!app.providers);setProviders(app.providers||[]);setDedicatedIds(app.dedicatedIds)
-    setKnowledgeCollectionIds(app.knowledgeCollectionIds||[]);setKnowledgeFilePaths(!!app.knowledgeFilePaths);setVeniceSearch(!!app.veniceSearch)
+    setKnowledgeCollectionIds(app.knowledgeCollectionIds||[]);setKnowledgeFilePaths(!!app.knowledgeFilePaths);setVeniceSearch(!!app.veniceSearch);setVeniceRaw(!!app.veniceRaw)
     setAutoStart(mcpProfileStartsAutomatically(profile));setKeepWhileLocked(!!profile.keepWhileLocked);setAllowOperationsWhileLocked(!!profile.allowOperationsWhileLocked)
     setRememberToken(mcpProfileRemembersToken(profile));setAccessToken(newMCPAccessToken())
     const saved = await readMCPProfileToken(profile)
@@ -52,6 +53,7 @@ export function ApplicationMCPSettings(){
     await cleanupInactiveMCPContexts()
     const shareKnowledge = mode !== 'router' && permissions.knowledge
     const application=LocalMCPApplicationSchema.parse({name,mode,manageChats:mode==='full'&&manage,conversations:mode!=='router'&&conversations,providers:privacy==='auto'?(allProviders?undefined:providers):['venice'],privacy,dedicatedIds:permissions.multiAgent?dedicatedIds:[],automaticStudio,externalTools,knowledgeCollectionIds:shareKnowledge?knowledgeCollectionIds:undefined,...(shareKnowledge&&knowledgeFilePaths?{knowledgeFilePaths:true}:{}),...(canUseVenice&&veniceSearch?{veniceSearch:true}:{})})
+    if (veniceRaw && permissions.venice && canUseVenice && privacy === 'auto') application.veniceRaw = true
     const config:LocalMCPStart={sessionId:'application',endpointId:editingId||crypto.randomUUID(),port,application,permissions:{...permissions,...(mode==='router'?{execute:false,search:false,forwardMCP:false,multiAgent:false,knowledge:false}: {})},...(keepWhileLocked?{keepWhileLocked:true,...(allowOperationsWhileLocked?{allowOperationsWhileLocked:true}:{})}:{})}
     const endpoint=await invoke('start-with-token',{config,accessToken}) as LocalMCPGrant
     try{await saveMCPProfile(config,endpoint,{autoStart,rememberToken})}catch(error){await invoke('stop-endpoint',config.endpointId);throw error}
@@ -90,6 +92,9 @@ export function ApplicationMCPSettings(){
     {canUseVenice&&<Checkbox label={ft('Expose Venice web search engines separately')}
       description={ft('Clients can send queries to Brave, Google or Exa through Venice. Search may incur charges.')}
       checked={veniceSearch} disabled={busy} onChange={event=>setVeniceSearch(event.currentTarget.checked)}/>}
+    {canUseVenice && permissions.venice && privacy === 'auto' && <Checkbox label={ft('Expose direct Venice API requests')}
+      description={ft('Clients can call the Venice inference API directly over HTTPS. Automatic Studio approval also applies to raw writes.')}
+      checked={veniceRaw} disabled={busy} onChange={event => setVeniceRaw(event.currentTarget.checked)} />}
     {mode!=='router'&&permissions.forwardMCP&&<Alert color="yellow">{ft('Forwarded MCP services keep their own permissions. Shadow cleanup cannot remove files or data they save outside Chatbox.')}</Alert>}
     {mode==='full'&&<Checkbox label={ft('Create, configure and permanently delete chats')} checked={manage} onChange={event=>setManage(event.currentTarget.checked)}/>}
     {mode!=='router'&&<Checkbox label={ft('Read and send messages in authorized chats')} checked={conversations} onChange={event=>setConversations(event.currentTarget.checked)}/>}

@@ -1,4 +1,6 @@
-import {applicationStudioTool} from './studio'
+import {applicationStudioTool, applicationVoiceLibraryTool} from './studio'
+import { callVeniceRaw, veniceRawDescription, veniceRawInput, veniceRawReview } from '@shared/providers/definitions/models/venice/raw-api'
+import { veniceConfiguration } from '@/packages/venice/service'
 import {uploadMCPFile,mcpUploadSchema,cleanupMCPUploads} from './uploads'
 import {validatedToolSchema} from '@shared/validated-tool-schema'
 import {applicationConversationTool} from './conversation'
@@ -264,6 +266,32 @@ function appTools(grant:LocalMCPGrant,signal:AbortSignal,locked=false):ToolSet{
   const app=LocalMCPApplicationSchema.parse(grant.application)
   return {
     venice_studio:applicationStudioTool(grant,signal,async requested=>{const id=grant.application!.mode==='router'?await defaultContext(grant,signal):requested;if(!id)throw Error('A sessionId is required');await authorized(grant,id,signal);return id},id=>authorized(grant,id,signal),(id,input,work)=>unique(grant,id,input,work),locked),
+    venice_voice_library: applicationVoiceLibraryTool(grant, signal, locked),
+    venice_raw: tool({
+      description: veniceRawDescription,
+      inputSchema: veniceRawInput,
+      execute: async input => {
+        const config = veniceConfiguration()
+        if (!config.apiKey || config.options.enabled === false) throw Error('Configure and enable Venice first')
+        const detail = veniceRawReview(input)
+        const run = async () => {
+          if (input.method !== 'GET' && !app.automaticStudio) {
+            if (locked) throw Error('Unlock Chatbox to approve direct Venice API requests')
+            const { requestExternalModelApproval } = await import('./model-approval')
+            const approved = await requestExternalModelApproval(grant, { provider: 'venice', modelId: 'Venice raw API',
+              messages: [{ role: 'user', content: detail }], maxOutputTokens: 0 }, signal)
+            if (!approved) throw Error('Direct Venice API request was not approved')
+          }
+          await live(grant, signal)
+          const current = veniceConfiguration()
+          if (current.apiKey !== config.apiKey || current.options.enabled === false) throw Error('Venice configuration changed; review a new request')
+          return callVeniceRaw(input, config.apiKey, signal)
+        }
+        if (input.method === 'GET') return run()
+        if (!input.request_id) throw Error('A stable request_id is required for raw writes')
+        return unique(grant, 'venice-raw:' + input.request_id, input, run, false)
+      },
+    }),
     app_upload:tool({description:'Upload a binary input into the authorized workspace in sequential chunks up to 256 KiB. Keep uploadId, path, MIME, totalBytes and full-file SHA-256 constant. Use final: true on the last chunk. Retrying the same chunk is safe; changed bytes are rejected. Router inputs stay in its temporary workspace. Files are encrypted locally; no OS path access.',inputSchema:mcpUploadSchema,execute:async input=>{const id=grant.application!.mode==='router'?await defaultContext(grant,signal):input.sessionId;if(!id)throw Error('A sessionId is required');await authorized(grant,id,signal);return uploadMCPFile(grant,id,input,signal)}}),
     app_conversation:applicationConversationTool(grant,signal,id=>authorized(grant,id,signal),(id,input,work)=>unique(grant,id,input,work)),
     app_contexts:tool({description:'List, create, inspect, configure or permanently delete authorized root chat workspaces. Shadow mode can access only this endpoint’s temporary workspaces and cannot retain them. No credentials, protected locked chats or raw child sandboxes. New workspaces have no implicit chat history, global system prompt, linked folder or knowledge collection.',inputSchema:z.object({action:z.enum(['list','create','get','configure','delete']),sessionId:idSchema.optional(),name:z.string().min(1).max(100).optional(),temporary:z.boolean().optional(),settings:optionsSchema.optional(),systemPrompt:z.string().max(64000).optional(),confirmDelete:z.boolean().optional(),offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(100).default(50),request_id:z.string().min(1).max(128).optional()}).strict(),execute:async input=>{
@@ -333,7 +361,7 @@ export async function handleApplicationMCP(request:LocalMCPRequest,signal:AbortS
     const id = sessionTool ? await defaultContext(grant,signal) : ''
     const scoped = bound(grant,id)
     const listed = listing ? await describeRouterTools(grant) : sessionTool ? await localMCPTools(scoped) : []
-    definitions=Object.fromEntries(Object.entries(definitions).filter(([name])=>['app_resources','app_cleanup','app_upload','venice_studio'].includes(name)))
+    definitions=Object.fromEntries(Object.entries(definitions).filter(([name])=>['app_resources','app_cleanup','app_upload','venice_studio','venice_voice_library','venice_raw'].includes(name)))
     for(const member of listed){
       if(!['app_model','app_models','venice_image','venice_media'].includes(member.name)||!localMCPAllows(grant.permissions,member.name))continue
       const paid=member.name!=='app_models',schema=structuredClone(member.inputSchema)
@@ -358,7 +386,8 @@ export async function handleApplicationMCP(request:LocalMCPRequest,signal:AbortS
   const validated=await asSchema(member.inputSchema).validate?.(request.arguments||{})
   if(!validated?.success)throw Error('Invalid application tool arguments')
   const input=validated.value as Record<string,unknown>,destructive=request.name==='app_cleanup'||request.name==='app_contexts'&&input.action==='delete'
-  const catalogRequest = request.name === 'venice_studio' && ['catalog', 'describe'].includes(String(input.action))
+  const catalogRequest = ['venice_voice_library', 'venice_raw'].includes(request.name) ||
+    request.name === 'venice_studio' && ['catalog', 'describe', 'voices'].includes(String(input.action))
   const target=request.name==='app_cleanup'||isLocalMCPVeniceSearch(request.name)||catalogRequest?undefined:grant.application!.mode==='router'?await defaultContext(grant,signal):typeof input.sessionId==='string'?input.sessionId:undefined
   if(target)await authorized(grant,target,signal,request.name==='app_resources')
   if(target&&closing.has(target))throw Error('This workspace is being cleaned up')

@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { imageStudioCapabilities, speechSupportsStylePrompt, videoSupportsNegativePrompt } from './studio-capabilities'
 import { buildVeniceImageRequest } from './image-request'
+
+it('uses PNG for a transparent MCP operation when the generator default is JPEG', () => {
+  const vendorMetadata = { constraints: { supportsTransparentBackground: true } }
+  const model = { modelId: 'mai-image-2-7-flash', vendorMetadata, extraBody: { transparent_background: true } }
+  const settings = { image: { format: 'jpeg' as const } }
+  expect(buildVeniceImageRequest(model, settings, { prompt: 'Icon' })).toMatchObject({
+    path: '/image/generate', format: 'png', request: { format: 'png', transparent_background: true },
+  })
+  const edit = { ...model, modelId: 'mai-image-2-7-flash-edit', vendorMetadata: { ...vendorMetadata, veniceType: 'inpaint' } }
+  const input = { prompt: 'Icon', images: [{ imageUrl: 'reference' }] }
+  expect(buildVeniceImageRequest(edit, settings, input)).toMatchObject({
+    path: '/image/multi-edit', format: 'png', request: { output_format: 'png', transparent_background: true },
+  })
+  expect(() => buildVeniceImageRequest({ ...edit, extraBody: { ...edit.extraBody, output_format: 'jpeg' } }, settings, input)).toThrow('PNG or WebP')
+})
 import { validateMediaRequest } from './media-capabilities'
 
 describe('model-aware Studio controls', () => {

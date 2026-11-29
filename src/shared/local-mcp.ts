@@ -1,6 +1,6 @@
 import { z } from 'zod'
 export const LocalMCPPermissionsSchema=z.object({readFiles:z.boolean(),writeFiles:z.boolean(),execute:z.boolean(),models:z.boolean(),automaticModels:z.boolean(),venice:z.boolean(),search:z.boolean(),forwardMCP:z.boolean(),multiAgent:z.boolean().default(false),knowledge:z.boolean().optional()}).strict()
-export const LocalMCPApplicationSchema=z.object({mode:z.enum(['full','shadow','router']),name:z.string().trim().min(1).max(80),externalTools:z.boolean().default(false),automaticStudio:z.boolean().default(false),manageChats:z.boolean().default(false),conversations:z.boolean().default(false),providers:z.array(z.string().min(1).max(128)).max(100).optional(),privacy:z.enum(['auto','e2ee','tee']).default('auto'),dedicatedIds:z.array(z.string().min(1).max(100)).max(100).default([]),knowledgeCollectionIds:z.array(z.number().int().negative()).max(8).optional(),knowledgeFilePaths:z.boolean().optional(),veniceSearch:z.boolean().optional()}).strict()
+export const LocalMCPApplicationSchema=z.object({mode:z.enum(['full','shadow','router']),name:z.string().trim().min(1).max(80),externalTools:z.boolean().default(false),automaticStudio:z.boolean().default(false),manageChats:z.boolean().default(false),conversations:z.boolean().default(false),providers:z.array(z.string().min(1).max(128)).max(100).optional(),privacy:z.enum(['auto','e2ee','tee']).default('auto'),dedicatedIds:z.array(z.string().min(1).max(100)).max(100).default([]),knowledgeCollectionIds:z.array(z.number().int().negative()).max(8).optional(),knowledgeFilePaths:z.boolean().optional(),veniceSearch:z.boolean().optional(),veniceRaw:z.boolean().optional()}).strict()
 export type LocalMCPApplication=z.infer<typeof LocalMCPApplicationSchema>
 export const LocalMCPStartSchema=z.object({sessionId:z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),port:z.number().int().refine(port=>port===0||port>=1024&&port<=65535),permissions:LocalMCPPermissionsSchema,endpointId:z.string().uuid().optional(),application:LocalMCPApplicationSchema.optional(),keepWhileLocked:z.boolean().optional(),allowOperationsWhileLocked:z.boolean().optional()}).strict()
   .refine(config => !config.allowOperationsWhileLocked || !!config.application && config.keepWhileLocked === true,
@@ -80,6 +80,8 @@ export function localMCPGrantAllows(grant:LocalMCPGrant,name:string,args:Record<
   if(name==='app_conversation')return app.mode!=='router'&&app.conversations&&(args.action!=='send'||grant.permissions.models)
   if(name==='app_resources')return grant.permissions.readFiles
   if(name==='app_upload')return grant.permissions.writeFiles
+  if(name==='venice_voice_library')return grant.permissions.venice && (!app.providers || app.providers.includes('venice'))
+  if(name==='venice_raw')return app.veniceRaw === true && grant.permissions.venice && app.privacy === 'auto' && (!app.providers || app.providers.includes('venice'))
   if(name==='venice_studio'||name==='venice_image'||name==='venice_media')return grant.permissions.venice&&
     (name==='venice_studio'||app.mode==='router')&&(!app.providers||app.providers.includes('venice'))
   if(name==='app_context_tools'||name==='app_call')return app.mode!=='router'

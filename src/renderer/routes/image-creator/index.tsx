@@ -48,7 +48,7 @@ import { ChatboxWelcomeCard } from '@/components/common/ChatboxWelcomeCard'
 import errorNoticeClasses from '@/components/common/ErrorNotice.module.css'
 import { VeniceModelInfo } from '@/components/venice/VeniceModelInfo'
 import { VeniceModelBadges } from '@/components/venice/VeniceModelBadges'
-import { VeniceImageSettings, VeniceNegativePrompt } from '@/components/settings/provider/VeniceSettings'
+import { VeniceImageSettings, VeniceNegativePrompt, VeniceTransparentBackground } from '@/components/settings/provider/VeniceSettings'
 import { SEND_BUTTON_BLOCKED_CLASS } from '@/components/InputBox/inputSurface'
 import Page from '@/components/layout/Page'
 import { type ImageModelGroup, useImageModelGroups } from '@/hooks/useImageModelGroups'
@@ -612,8 +612,8 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
                     {selectedProvider === ModelProviderEnum.Venice && <VeniceBalance />}
                     {selectedProvider === ModelProviderEnum.OpenAISubscription && <><ChatGPTAllowance compact /><Text size="xs" c="dimmed">{ft('ChatGPT Images lets the subscription backend choose the image model. Add a custom image model and select its endpoint to request a specific model ID.')}</Text></>}
                     <Button size="xs" variant="subtle" onClick={()=>setImageSettingsOpen(true)}>{ft('Image settings')}</Button>
-                    {selectedProvider===ModelProviderEnum.Venice&&<VeniceNegativePrompt model={selectedOption}/>}
-                    <AdaptiveModal opened={imageSettingsOpen} onClose={()=>setImageSettingsOpen(false)} title={ft('Image settings')} size="lg"><Stack>{selectedProvider===ModelProviderEnum.Venice&&<VeniceImageSettings model={selectedOption}/>}
+                    {selectedProvider===ModelProviderEnum.Venice&&<><VeniceNegativePrompt model={selectedOption}/><VeniceTransparentBackground model={selectedOption} /></>}
+                    <AdaptiveModal opened={imageSettingsOpen} onClose={()=>setImageSettingsOpen(false)} title={ft('Image settings')} size="lg"><Stack>{selectedProvider===ModelProviderEnum.Venice&&<VeniceImageSettings model={selectedOption} showNegativePrompt={false} showTransparentBackground={false}/>}
 
                     {/* Toolbar Row */}
                     <Checkbox label={ft('Save new creations as protected')} checked={saveProtected} onChange={event=>setSaveProtected(event.currentTarget.checked)}/>

@@ -1,5 +1,7 @@
 import { audioQueueCapabilities, videoInputs, videoReferenceLimits, videoWorkflows } from '@shared/providers/definitions/models/venice/media-capabilities'
 import type { MediaCatalogItem, MediaKind } from '@shared/providers/definitions/models/venice/media'
+import { supportsElevenLabsLibrary } from '@shared/providers/definitions/models/venice/voice-library'
+import { topazVideoControls } from '@shared/providers/definitions/models/venice/topaz-video'
 import { audioFormats, supportedValues } from '@shared/providers/definitions/models/venice/catalog'
 import { imageStudioCapabilities, speechSupportsStylePrompt, videoSupportsNegativePrompt } from '@shared/providers/definitions/models/venice/studio-capabilities'
 import type { ImageModelOption } from '@/packages/image-model-catalog'
@@ -25,13 +27,17 @@ export const studioWorkflow = {
 export function describeStudioImage(model: ImageModelOption) {
   const refs = model.capabilities?.inputReferences
   const edit = model.vendorMetadata?.veniceType === 'inpaint'
+  const advanced = imageStudioCapabilities(model)
   return {
     kind: 'image', model: model.modelId, name: model.displayName,
     documentation: docs + (edit ? 'image/multi-edit' : 'image/generate'),
     metadata: model.vendorMetadata,
     inputs: { prompt: { required: true }, referencePaths: refs ? { ...refs, role: edit ? 'edit-source' : 'style-reference' } : null },
     aspectRatios: model.capabilities?.aspectRatio?.values,
-    advanced: imageStudioCapabilities(model),
+    advanced: { ...advanced, ...(advanced.transparentBackground ? { transparentBackgroundOption: {
+      field: 'options.transparent_background', value: true, formatField: edit ? 'options.output_format' : 'options.format',
+      formats: ['png', 'webp'],
+    } } : {}) },
     pricing: model.vendorMetadata?.pricing,
     example: { action: 'validate', kind: 'image', model: model.modelId, prompt: 'A sunlit coastal landscape in soft watercolor.', ...(refs?.min ? { referencePaths: ['input/source.png'] } : {}) },
     workflow: studioWorkflow,
@@ -43,6 +49,7 @@ export function describeStudioMedia(kind: MediaKind, model: MediaCatalogItem, en
   const queuedAudio = kind === 'music' || kind === 'sound-effects' || kind === 'speech' && model.type === 'music'
   const audio = queuedAudio ? audioQueueCapabilities(model) : undefined
   const video = kind === 'video' ? videoInputs(model) : undefined
+  const enhancement = kind === 'video' ? topazVideoControls(model) : undefined
   const fileRequired = kind === 'transcription' || kind === 'voice-conversion'
   const fileAccept = kind === 'voice-conversion' ? spec.accepted_audio_formats : ['audio/*', 'video/*']
   const exampleOptions = audio?.lyrics.minimum ? { lyrics_prompt: '[Verse] Our footsteps echo softly in the morning light.' } : undefined
@@ -55,7 +62,7 @@ export function describeStudioMedia(kind: MediaKind, model: MediaCatalogItem, en
   return {
     kind, model: model.id, name: spec.name || model.id, enabled, metadata: spec, pricing: spec.pricing,
     documentation: docs + (queuedAudio ? 'audio/queue' : kind === 'video' ? 'video/queue' : kind === 'speech' ? 'audio/speech' : kind === 'transcription' ? 'audio/transcriptions' : 'audio/voice-changer/queue'),
-    inputs: { prompt: { required: !fileRequired, minLength: spec.min_prompt_length, maxLength: spec.prompt_character_limit },
+    inputs: { prompt: { required: !fileRequired && !enhancement, minLength: spec.min_prompt_length, maxLength: spec.prompt_character_limit },
       filePath: fileRequired ? { required: true, formats: fileAccept, maxBytes: 25 * 1024 * 1024 } : null },
     audio: audio && { ...audio, defaultVoice: spec.default_voice, customVoiceId: spec.supports_custom_voice_id === true,
       speed: spec.supports_speed ? { min: spec.min_speed ?? 0.25, max: spec.max_speed ?? 4 } : undefined,
@@ -64,12 +71,17 @@ export function describeStudioMedia(kind: MediaKind, model: MediaCatalogItem, en
       quoteOptions: [...(audio.duration.supported ? ['duration_seconds'] : []), ...(spec.pricing?.per_thousand_characters ? ['character_count'] : [])] },
     video: video && { inputs: video, referenceLimits: videoReferenceLimits(model), workflows: videoWorkflows(model), negativePrompt: videoSupportsNegativePrompt(model),
       durations: supportedValues(model, 'durations', 'duration', 'durationOptions'), resolutions: supportedValues(model, 'resolutions', 'resolution'),
-      aspectRatios: supportedValues(model, 'aspectRatios', 'aspect_ratios', 'aspect_ratio') },
+      aspectRatios: supportedValues(model, 'aspectRatios', 'aspect_ratios', 'aspect_ratio'),
+      enhancement: enhancement && { ...enhancement, source: 'references.video_url',
+        scaleOption: 'options.upscale_factor', engineOption: 'options.enhancement_model' } },
     voice: kind === 'speech' || kind === 'voice-conversion' ? { choices: spec.voices, default: spec.default_voice, formats: audioFormats(model),
       stylePromptOption: speechSupportsStylePrompt(model) ? 'options.prompt' : undefined, cloning: spec.voice_cloning, customVoiceId: spec.supports_custom_voice_id === true,
+      voiceOption: 'options.voice',
+      library: supportsElevenLabsLibrary(model) ? { tool: 'venice_voice_library', arguments: { action: 'search', model: model.id } } : undefined,
+      storedClones: spec.voice_cloning ? { tool: 'venice_studio', arguments: { action: 'voices', model: model.id } } : undefined,
       noiseRemoval: spec.supports_background_noise_removal === true, seed: spec.supports_seed === true } : undefined,
     example: { action: 'validate', kind, model: model.id,
-      ...(fileRequired ? { filePath: 'input/recording.wav' } : { prompt: 'Create a gentle, atmospheric scene with a natural rhythm.' }),
+      ...(fileRequired ? { filePath: 'input/recording.wav' } : enhancement ? {} : { prompt: 'Create a gentle, atmospheric scene with a natural rhythm.' }),
       ...(exampleOptions ? { options: exampleOptions } : {}), ...(exampleReferences && Object.keys(exampleReferences).length ? { references: exampleReferences } : {}) },
     workflow: studioWorkflow,
   }

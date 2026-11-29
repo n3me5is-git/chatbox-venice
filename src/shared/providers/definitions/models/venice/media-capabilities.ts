@@ -1,4 +1,5 @@
 import type { MediaCatalogItem, MediaKind } from './media'
+import { topazVideoControls, topazVideoOptions } from './topaz-video'
 /** UI category differs from transport type: Venice queues several TTS models as music. */
 export function mediaCategory(model: MediaCatalogItem): string {
   if (model.model_spec?.voice_changer === true) return 'voice-conversion'
@@ -35,11 +36,12 @@ export function videoInputs(model?: MediaCatalogItem) {
     referenceAudio: references && (c.per_reference_audio === true || /seedance-2|wan-3/.test(id)),
     audioInput: c.audio_input === true, audio: c.audio_configurable === true || caps.supportsAudio === true }
 }
-export type VideoWorkflow = 'all' | 'text' | 'image' | 'references' | 'edit'
+export type VideoWorkflow = 'all' | 'text' | 'image' | 'references' | 'edit' | 'enhance'
 /** Current guide documents editing via reference_video_urls, not video_url. */
 export function seedanceReferenceModel(model?:MediaCatalogItem){return !!model&&/^seedance-2-(?:0(?:-fast)?|5)-reference-to-video-basic$/.test(model.id)}
 export function videoWorkflows(model:MediaCatalogItem):VideoWorkflow[]{
   if(model.type!=='video')return []
+  if(topazVideoControls(model))return ['enhance','edit']
   const input=videoInputs(model),mode=String(model.model_spec?.constraints?.model_type||'')
   const workflows:VideoWorkflow[]=[]
   if(mode==='text-to-video'||/text-to-video/.test(model.id))workflows.push('text')
@@ -168,12 +170,20 @@ export function musicOptions(model: MediaCatalogItem | undefined, value: { secon
     ...(s?.supports_lyrics === true && value.lyrics.trim() && !value.instrumental ? { lyrics_prompt: value.lyrics } : {}),
     ...(s?.supports_loop === true && value.loop ? { loop: true } : {}),
     ...(s?.supports_lyrics_optimizer === true && value.optimizer ? { lyrics_optimizer: true } : {}),
-    ...(s?.voices?.includes(value.voice || '') ? { voice: value.voice } : {}),
+    ...(value.voice?.trim() && (s?.supports_custom_voice_id === true || s?.voices?.includes(value.voice)) ? { voice: value.voice.trim() } : {}),
     ...(s?.supports_speed === true && value.speed !== undefined ? { speed: value.speed } : {}),
     ...(s?.supports_language_code === true && value.language && value.language !== 'auto' ? { language_code: value.language } : {}) }
 }
 export function validateMediaRequest(kind: MediaKind, body: Record<string, unknown>, model?: MediaCatalogItem) {
   const s = model?.model_spec; if (!s) return
+  if (kind === 'speech' && model.type === 'tts' && body.voice !== undefined) {
+    const voice = body.voice
+    if (typeof voice !== 'string' || !voice.trim() || voice.length > 200 ||
+      (voice.startsWith('vv_') ? !s.voice_cloning || !/^vv_[\w-]+$/.test(voice) :
+        s.supports_custom_voice_id !== true && !!s.voices?.length && !s.voices.includes(voice))) {
+      throw new Error('Choose a voice supported by the selected model.')
+    }
+  }
   if (kind === 'sound-effects' && !supportsMediaKind(model,kind)) throw new Error('Choose a sound-effects model from the Venice catalog')
   const prompt = String(kind === 'speech' && model?.type !== 'music' ? body.input ?? '' : body.prompt ?? body.input ?? '')
   if (kind === 'speech' && model?.type !== 'music' && body.prompt !== undefined && (typeof body.prompt !== 'string' || body.prompt.length > 500)) throw new Error('Voice style instructions must contain at most 500 characters.')
@@ -190,6 +200,14 @@ export function validateMediaRequest(kind: MediaKind, body: Record<string, unkno
     for (const [key, supported] of [['image_url', inputs.start], ['end_image_url', inputs.end], ['reference_image_urls', inputs.references], ['video_url', inputs.video], ['audio', inputs.audio], ['reference_video_urls', inputs.referenceVideos], ['reference_audio_urls', inputs.referenceAudio], ['audio_url', inputs.audioInput]] as const) if (body[key] !== undefined && !supported) throw new Error(`This model does not support ${key}. Choose a compatible model.`)
     if (inputs.start && !body.image_url) throw new Error("This model requires a start image.")
     if (inputs.video && !inputs.references && !body.video_url) throw new Error("This model requires a source video.")
+    const controls = topazVideoControls(model)
+    if (controls) {
+      const accepted = topazVideoOptions(model, body)
+      const fields = ['upscale_factor', 'enhancement_model', 'h264_output', ...controls.sliders.map(item => item.param), ...controls.selects.map(item => item.param)]
+      if (!controls.prompt && prompt.trim() || body.resolution !== undefined || fields.some(key => body[key] !== undefined && body[key] !== accepted[key])) {
+        throw new Error('Choose video enhancement settings supported by the selected model.')
+      }
+    }
     if ((c.requires_end_image===true||/first-last|first-and-last|start-end|transition/.test(model.id)) && inputs.end && !body.end_image_url) throw new Error("This model requires an end frame.")
     const visualReferences=(Array.isArray(body.reference_image_urls)?body.reference_image_urls.length:0)+(Array.isArray(body.reference_video_urls)?body.reference_video_urls.length:0)
     if(inputs.references&&!visualReferences)throw new Error('Add a reference image or video for this model.')

@@ -2,7 +2,7 @@ import { afterEach,expect,it,vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { request as httpRequest } from 'node:http'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { defaultLocalMCPPermissions,localMCPClientConfiguration,type LocalMCPGrant } from '../../shared/local-mcp'
+import { defaultLocalMCPPermissions, LocalMCPApplicationSchema, localMCPClientConfiguration,type LocalMCPGrant } from '../../shared/local-mcp'
 import { LocalMCPServer,type LocalMCPBackend } from './server'
 const running:LocalMCPServer[]=[]
 afterEach(async()=>{await Promise.all(running.splice(0).map(server=>server.stop()))})
@@ -25,6 +25,21 @@ it('uses a real MCP SDK client over loopback HTTP, with scoped file tools and re
     expect((await client.readResource({uri:'chatbox-session://chat/report'})).contents[0]).toMatchObject({text:'# Local report'})
   }finally{await client.close();await server.stop()}
   expect(server.state()).toEqual({running:false})
+})
+it('delivers a public ElevenLabs preview as standard MCP audio only through a granted app endpoint', async () => {
+  const { server, backend } = await fixture()
+  const voiceId = 'IRHApOXLvnW57QJPQH2P'
+  backend.callTool = vi.fn(async () => ({ voiceId, mimeType: 'audio/mpeg', data: 'AQID' }))
+  const state = await server.start({ sessionId: 'application', port: 0, endpointId: crypto.randomUUID(),
+    application: LocalMCPApplicationSchema.parse({ mode: 'router', name: 'Venice' }),
+    permissions: { ...defaultLocalMCPPermissions, venice: true } }) as LocalMCPGrant
+  const client = new Client({ name: 'voice-preview-test', version: '1.0' })
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(state.url), { requestInit: { headers: { Authorization: 'Bearer ' + state.token } } }))
+    const result = await client.callTool({ name: 'venice_voice_library', arguments: { action: 'preview', voiceId } })
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ voiceId, mimeType: 'audio/mpeg' }) },
+      { type: 'audio', data: 'AQID', mimeType: 'audio/mpeg' }])
+  } finally { await client.close() }
 })
 it('returns a guardian refusal as an MCP tool error with its structured reason and no blocked payload',async()=>{
   const {server,backend}=await fixture()

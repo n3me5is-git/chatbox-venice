@@ -1,7 +1,8 @@
 import {beforeEach,expect,it,vi} from 'vitest'
 import {defaultLocalMCPPermissions,LocalMCPApplicationSchema,type LocalMCPGrant} from '@shared/local-mcp'
-const state=vi.hoisted(()=>({approve:vi.fn(),start:vi.fn(),getRecord:vi.fn(),media:vi.fn(),catalog:vi.fn(),rows:[] as any[],options:{} as Record<string,unknown>}))
-vi.mock('@/packages/venice/service',()=>({veniceConfiguration:()=>({apiKey:'SENTINEL_KEY',options:{enabled:true,audioEnabled:true,videoEnabled:true,musicEnabled:true,showOtherModels:true,...state.options}}),veniceMediaService:{catalog:state.catalog,start:(...args:any[])=>state.media(...args),list:async()=>state.rows,listVoices:async()=>[],waitFor:vi.fn(async()=>({timedOut:true}))}}))
+import type { VoiceHandle } from '@shared/providers/definitions/models/venice/media'
+const state=vi.hoisted(()=>({approve:vi.fn(),start:vi.fn(),getRecord:vi.fn(),media:vi.fn(),catalog:vi.fn(),rows:[] as any[],voices:[] as VoiceHandle[],options:{} as Record<string,unknown>}))
+vi.mock('@/packages/venice/service',()=>({veniceConfiguration:()=>({apiKey:'SENTINEL_KEY',options:{enabled:true,audioEnabled:true,videoEnabled:true,musicEnabled:true,showOtherModels:true,...state.options}}),veniceMediaService:{catalog:state.catalog,start:(...args:any[])=>state.media(...args),list:async()=>state.rows,listVoices:async()=>state.voices,waitFor:vi.fn(async()=>({timedOut:true}))}}))
 vi.mock('@/stores/imageGenerationActions',()=>({getImageGenerationService:()=>({start:(...args:any[])=>state.start(...args),getRecord:state.getRecord})}))
 vi.mock('@/packages/image-model-catalog',()=>({providerImageModelsQueryOptions:()=>({})}))
 vi.mock('@/stores/queryClient',()=>({queryClient:{fetchQuery:async()=>[{modelId:'qwen-image-edit',displayName:'Qwen Image Edit',vendorMetadata:{privacy:'private'}}]}}))
@@ -19,6 +20,26 @@ async function run(input:any,g=grant()){
  const {asSchema}=await import('ai'),checked=await asSchema(member.inputSchema).validate!(input);if(!checked.success)throw Error('Invalid input');return member.execute!(checked.value,{toolCallId:'test',messages:[],context:{}})
 }
 beforeEach(()=>{vi.clearAllMocks();state.rows=[];state.options={};state.catalog.mockResolvedValue([{id:'asr-one',type:'asr'},{id:'tts-one',type:'tts',model_spec:{privacy:'private'}}]);state.approve.mockResolvedValue(true);state.start.mockResolvedValue({recordId:'image-one',completion:Promise.resolve(null)});state.media.mockImplementation(async()=>{const record={id:'audio-one',kind:'transcription',model:'asr-one',status:'ready',text:'Transcript',sessionId:'shadow'};state.rows=[record];return record})})
+it('lists only reusable handles owned by the endpoint after all temporary workspaces have expired', async () => {
+  const endpoint = grant()
+  const common = { model: 'tts-chatterbox-hd', origin: 'venice', credentialId: 'hash', name: 'Voice', createdAt: 1, expiresAt: Date.now() + 1000 }
+  state.voices = [
+    { ...common, id: 'vv_own', mcpEndpointId: endpoint.endpointId },
+    { ...common, id: 'vv_other', mcpEndpointId: crypto.randomUUID() },
+    { ...common, id: 'vv_personal' },
+  ]
+  const context = vi.fn(async () => { throw Error('Lookup must not create a workspace') })
+  try {
+    const member = applicationStudioTool(endpoint, new AbortController().signal, context, async () => {}, async (_id, _input, work) => work())
+    const { asSchema } = await import('ai')
+    const checked = await asSchema(member.inputSchema).validate!({ action: 'voices' })
+    if (!checked.success) throw Error('Invalid input')
+    await expect(member.execute!(checked.value, { toolCallId: 'test', messages: [], context: {} })).resolves.toEqual([
+      { id: 'vv_own', model: common.model, name: common.name, expiresAt: common.expiresAt },
+    ])
+    expect(context).not.toHaveBeenCalled()
+  } finally { state.voices = [] }
+})
 it('reads the Studio catalog during lock with normal model/privacy filters and without approvals, jobs or writes to the media cache', async () => {
   state.options = { privacyFilter: 'private', showOtherModels: false, mediaModelIds: ['asr-one', 'tts-one'] }
   const signal = new AbortController().signal

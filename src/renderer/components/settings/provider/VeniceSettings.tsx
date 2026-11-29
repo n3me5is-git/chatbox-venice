@@ -46,7 +46,23 @@ export function VeniceNegativePrompt({model}:{model?:{modelId:string;vendorMetad
   if(!model||!imageStudioCapabilities(model).negativePrompt)return null
   return <NegativePromptField value={image.negative_prompt || ''} onChange={value => setProviderSettings({ venice: { ...options, image: { ...image, negative_prompt: value || undefined } } })} />
 }
-export function VeniceImageSettings({ model,showNegativePrompt=true }: { model?: { modelId: string; vendorMetadata?: Record<string, unknown> };showNegativePrompt?:boolean } = {}) {
+export function VeniceTransparentBackground({ model }: { model?: { modelId: string; vendorMetadata?: Record<string, unknown> } }) {
+  useTranslation()
+  const { providerSettings, setProviderSettings } = useProviderSettings('venice')
+  if (!model || !imageStudioCapabilities(model).transparentBackground) return null
+  const options = providerSettings?.venice || {}
+  const image = options.image || {}
+  return <Switch label={ft('Transparent background')} description={ft('Requires PNG or WebP. JPEG switches this option off.')}
+    checked={image.transparent_background ?? false} onChange={event => {
+      const checked = event.currentTarget.checked
+      setProviderSettings({ venice: { ...options, image: { ...image, transparent_background: checked,
+        ...(checked && image.format === 'jpeg' ? { format: 'png' } : {}) } } })
+    }} />
+}
+
+export function VeniceImageSettings({ model,showNegativePrompt=true, showTransparentBackground=true }: {
+  model?: { modelId: string; vendorMetadata?: Record<string, unknown> }; showNegativePrompt?: boolean; showTransparentBackground?: boolean
+} = {}) {
   useTranslation()
   const { providerSettings, setProviderSettings } = useProviderSettings('venice')
   const options = providerSettings?.venice || {}; const image = options.image || {}
@@ -62,7 +78,7 @@ export function VeniceImageSettings({ model,showNegativePrompt=true }: { model?:
       <Select comboboxProps={{withinPortal:false}} label={ft("Quality")} placeholder={ft("Recommended by the model")} clearable value={image.quality ?? null} data={[{ value: 'low', label: ft("Fast") }, { value: 'medium', label: ft("Balanced") }, { value: 'high', label: ft("Maximum") }]} onChange={value => updateImage({ quality: value as 'low' | 'medium' | 'high' || undefined })} />
     </SimpleGrid>
     <Text size="xs" c="dimmed">{ft("Available options and costs depend on the selected model. Images and history are saved on this device.")}</Text>
-    {controls?.transparentBackground && <Switch label={ft('Transparent background')} description={ft('Requires PNG or WebP. JPEG switches this option off.')} checked={image.transparent_background ?? false} onChange={event => updateImage({ transparent_background: event.currentTarget.checked, ...(event.currentTarget.checked && image.format === 'jpeg' ? { format: 'png' } : {}) })} />}
+    {showTransparentBackground && <VeniceTransparentBackground model={model} />}
     <Accordion variant="default"><Accordion.Item value="advanced"><Accordion.Control>{ft("Advanced image options")}</Accordion.Control><Accordion.Panel><Stack gap="sm">
       {showNegativePrompt&&controls?.negativePrompt !== false && <Textarea label={ft("Elements to avoid")} placeholder={ft("For example: text, blur, background objects…")} value={image.negative_prompt ?? ''} onChange={e => updateImage({ negative_prompt: e.currentTarget.value || undefined })} />}
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -108,6 +124,10 @@ export function VeniceModuleSettings() {
     <Text size="xs" c="dimmed">{ft("Enabled modules are available in Venice Studio in the sidebar.")}</Text>
     <VeniceMediaModelSelection options={options} update={update} />
     <Switch label={ft("Internal Venice MCP: tools in Work mode chats")} disabled={options.enabled === false} checked={options.chatToolsEnabled !== false} onChange={e => update({ chatToolsEnabled: e.currentTarget.checked })} />
+    <Switch label={ft('Allow direct Venice API requests in Work chats')}
+      description={ft('Raw requests bypass Studio and use standard HTTPS. Each request requires your approval and may incur charges.')}
+      disabled={options.enabled === false || options.chatToolsEnabled === false} checked={options.rawChatToolEnabled === true}
+      onChange={event => update({ rawChatToolEnabled: event.currentTarget.checked })} />
     <Switch label={ft('Limit Venice tools to Venice models')} description={ft('When off, other providers can enable Venice tools separately in each Work chat. They start disabled there.')} checked={options.chatToolsVeniceOnly===true} onChange={event=>update({chatToolsVeniceOnly:event.currentTarget.checked})}/>
     <Text size="xs" c="dimmed">{ft("Generation approval is managed in the conversation settings panel.")}</Text>
     <VeniceProfiles />
