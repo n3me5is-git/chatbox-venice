@@ -12,13 +12,27 @@ vi.mock('@/packages/mobile-work-mode/CapacitorWorkspace',()=>({CapacitorWorkspac
 vi.mock('@/adapters/CurrentBlobStorage',()=>({currentBlobStorage:{get:state.blob,remove:state.remove}}))
 vi.mock('@/stores/imageGenerationActions',()=>({getImageGenerationService:()=>({deleteOutput:state.deleteImage,getRecord:async(id:string)=>state.images.find(record=>record.id===id)??null})}))
 vi.mock('./files',()=>({sessionFiles:{index:async()=>state.index,remove:async(_id:string,id:string,aliases:string[]=[])=>{state.index.removed.push(id,...aliases)}},resourcesChanged:vi.fn()}))
-import { listGeneratedSessionResources,listSessionResources,readSessionResource,removeSessionResource } from './service'
+import { listGeneratedSessionResources,listSessionMessageAttachments,listSessionResources,readSessionResource,removeSessionResource } from './service'
 
 const message=(id:string,contentParts:Message['contentParts']=[]):Message=>({id,role:'assistant',contentParts})
 async function prepare(session:Session){const fixture=rowChatFixture(()=>'',session);await fixture.prepare(session.id);state.rows=fixture.rows;return fixture.rows}
 beforeEach(()=>{
   vi.clearAllMocks();state.index={version:1,files:[],removed:[]};state.images=[];state.media=[];state.locked=false
   state.assert.mockImplementation(async()=>{if(state.locked)throw Error('Locked project')})
+})
+it('reads fresh user attachments directly even if the full Explorer would deduplicate their keys', async () => {
+  const attached = [{ type: 'image' as const, storageKey: 'picture:shared' }]
+  const rows = await prepare({ id: 'chat', name: 'Chat', messages: [
+    message('earlier', attached), { ...message('current', attached), role: 'user' },
+  ] })
+  const scan = vi.spyOn(rows, 'readMessageRelationsPage').mockRejectedValue(new SessionRowConflictError('chat', 1, 2))
+  expect(await listSessionMessageAttachments('chat', 'current')).toMatchObject([
+    { origin: 'attachment', key: 'picture:shared', path: 'images/current/1.png', messageId: 'current' },
+  ])
+  expect(await listSessionMessageAttachments('chat', 'earlier')).toEqual([])
+  expect(scan).not.toHaveBeenCalled()
+  state.index.removed = ['key:picture:shared']
+  expect(await listSessionMessageAttachments('chat', 'current')).toEqual([])
 })
 it('finds resources beyond the first message/thread pages and in unselected branches without reading media bytes',async()=>{
   const initial=Array.from({length:65},(_,n)=>message('message-'+n,n===64?[{type:'image',storageKey:'picture:late'}]:[]))

@@ -25,6 +25,29 @@ it('starts only after explicit confirmation and displays a saved output',async()
  await waitFor(()=>expect(screen.getByTestId('image-preview').textContent).toBe('saved-image'))
  expect(process).toHaveBeenCalledTimes(1);expect(process.mock.calls[0][0]).toMatchObject({operation:'background-remove',protection:undefined})
 })
+it('shows a thumbnail for each selected source before removing a background or upscaling', async () => {
+ const oldCreate = URL.createObjectURL, oldRevoke = URL.revokeObjectURL
+ const create = vi.fn().mockReturnValueOnce('blob:https://chatbox.test/first').mockReturnValueOnce('blob:https://chatbox.test/second')
+ const revoke = vi.fn()
+ URL.createObjectURL = create
+ URL.revokeObjectURL = revoke
+ try {
+  const process = vi.fn()
+  const { unmount } = render(<MantineProvider><VeniceImageTools process={process}/></MantineProvider>)
+  const input = screen.getByLabelText('Source image', { selector: 'input' })
+  fireEvent.change(input, { target: { files: [new File(['first'], 'first.png', { type: 'image/png' })] } })
+  expect((await screen.findByRole('img', { name: 'first.png' })).getAttribute('src')).toBe('blob:https://chatbox.test/first')
+  fireEvent.click(screen.getByLabelText('Upscale image'))
+  fireEvent.change(input, { target: { files: [new File(['second'], 'second.png', { type: 'image/png' })] } })
+  expect((await screen.findByRole('img', { name: 'second.png' })).getAttribute('src')).toBe('blob:https://chatbox.test/second')
+  expect(process).not.toHaveBeenCalled()
+  unmount()
+  expect(revoke.mock.calls.flat()).toEqual(['blob:https://chatbox.test/first', 'blob:https://chatbox.test/second'])
+ } finally {
+  URL.createObjectURL = oldCreate
+  URL.revokeObjectURL = oldRevoke
+ }
+})
 it('inherits a protected source scope and asks to unlock it before processing',async()=>{
  const process=vi.fn().mockImplementation(async input=>({...record,protection:input.protection}));render(<MantineProvider><VeniceImageTools process={process}/></MantineProvider>)
  const file=markLocalFile(new File(['image'],'private.png',{type:'image/png'}),{scope:'project:dedicated',key:'source'})

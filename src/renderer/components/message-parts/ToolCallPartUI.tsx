@@ -52,6 +52,7 @@ import { useBlob } from '@/hooks/useBlob'
 import { formatElapsedTime, MIN_STEP_DURATION_MS, useThinkingTimer } from '@/hooks/useThinkingTimer'
 import { getLogger } from '@/lib/utils'
 import { getAcceptedImageBackgroundTaskResult } from '@/packages/chatbox-cli/background-task-result'
+import { getImageToolArtifactRecordId } from '@shared/image-background-task-result'
 import { resumeImageGenerationWithFollowUp } from '@/packages/chatbox-cli/image-task-follow-up'
 import { getFileMutationDisplayStats } from '@/packages/model-calls/toolsets/file-mutation-stats'
 import { getToolName } from '@/packages/tools'
@@ -1075,9 +1076,8 @@ export const MessageArtifactsUI: FC<
   const artifacts = downloadParts.filter(isDownloadArtifact)
   const imageRecordIds = useMemo(
     () =>
-      imageParts
-        .map((part) => getAcceptedImageBackgroundTaskResult(part.result)?.recordId)
-        .filter((recordId): recordId is string => Boolean(recordId)),
+      Array.from(new Set(imageParts.map(getImageToolArtifactRecordId)
+        .filter((recordId): recordId is string => Boolean(recordId)))),
     [imageParts]
   )
   const imageRecords = useImageGenerationRecords(imageRecordIds)

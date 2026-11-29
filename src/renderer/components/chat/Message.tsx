@@ -67,7 +67,7 @@ import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { formatElapsedTime } from '@/hooks/useThinkingTimer'
 import { cn } from '@/lib/utils'
 import { navigateToSettings } from '@/modals/settings-navigation'
-import { getAcceptedImageBackgroundTaskResult } from '@/packages/chatbox-cli/background-task-result'
+import { getImageToolArtifactRecordId } from '@shared/image-background-task-result'
 import { copyToClipboard } from '@/packages/navigator'
 import { countWord } from '@/packages/word-count'
 import { lockSessionAgentMode, setSessionAgentMode } from '@/stores/session/agent-mode'
@@ -560,7 +560,7 @@ const _Message: FC<Props> = (props) => {
       contentParts.filter(
         (item): item is MessageToolCallPart =>
           item.type === 'tool-call' &&
-          getAcceptedImageBackgroundTaskResult((item as MessageToolCallPart).result) !== null
+          !!getImageToolArtifactRecordId(item as MessageToolCallPart)
       ),
     [contentParts]
   )

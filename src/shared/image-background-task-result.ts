@@ -39,6 +39,14 @@ export function getAcceptedImageBackgroundTaskResult(value: unknown): AcceptedIm
   return value as AcceptedImageBackgroundTaskResult
 }
 
+export function getImageToolArtifactRecordId(part: { toolName?: string; result?: unknown }): string | undefined {
+  const background = getAcceptedImageBackgroundTaskResult(part.result)
+  if (background) return background.recordId
+  if (part.toolName !== 'venice_image_tools' || !part.result || typeof part.result !== 'object') return
+  const { artifact } = part.result as { artifact?: { type?: string; recordId?: string } }
+  if (artifact?.type === 'venice_image' && typeof artifact.recordId === 'string') return artifact.recordId
+}
+
 export function hasAcceptedCallbackBackgroundTask(
   steps: ReadonlyArray<{
     toolResults: ReadonlyArray<{ toolName: string; output: unknown }>

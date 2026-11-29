@@ -2,7 +2,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import type { ToolSet } from 'ai'
+import { asSchema, type ToolSet } from 'ai'
 /** An in-process MCP pair. No subprocess, listening port, relay or credentials in MCP arguments. */
 export function internalVeniceMCP(tools: ToolSet): ToolSet {
   return Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, { ...tool,
@@ -11,7 +11,8 @@ export function internalVeniceMCP(tools: ToolSet): ToolSet {
       const client = new Client({ name: 'chatbox-venice', version: '1.0.0' })
       const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
       let failed: unknown; let output: unknown
-      server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name, description: tool.description, inputSchema: (tool.inputSchema as { jsonSchema: { type: 'object' } }).jsonSchema }] }))
+      server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name, description: tool.description,
+        inputSchema: await asSchema(tool.inputSchema).jsonSchema as { type: 'object' } }] }))
       server.setRequestHandler(CallToolRequestSchema, async request => {
         if (request.params.name !== name || !tool.execute) throw new Error('Unknown Venice tool')
         try { context.abortSignal?.throwIfAborted(); output = await tool.execute(request.params.arguments, context); return { content: [{ type: 'text', text: JSON.stringify(output ?? null) }] } }

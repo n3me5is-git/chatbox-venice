@@ -1,6 +1,5 @@
 import { parseExtraBody } from '@shared/models/utils/extra-body'
 import { assertImageToolOptions } from '@shared/providers/definitions/models/venice/call-options'
-import { useTranslation } from 'react-i18next'
 import { forkT as ft } from '@/i18n/fork'
 import NiceModal from '@ebay/nice-modal-react'
 import { buildVeniceMediaTools, type MediaApprovalDecision } from '@shared/providers/definitions/models/venice/tools'
@@ -26,9 +25,14 @@ import {privacyAllowed} from '@shared/providers/definitions/models/venice/privac
 import {quickModelPrice} from '@shared/providers/definitions/models/venice/pricing'
 import { tool, type ToolSet } from 'ai'
 import { callVeniceRaw, veniceRawDescription, veniceRawInput, veniceRawReview } from '@shared/providers/definitions/models/venice/raw-api'
+import { acceptsImageReferences, canAutoSelectReferenceModel, sameImageFamily } from '@shared/providers/definitions/models/venice/image-reference-model'
+import { readVeniceFileDataUrl, veniceChatSources } from './chat-source'
+import { resolveRequestedVeniceImageModel } from './image-model-choice'
+import { prepareChatMediaInput } from './chat-media-input'
+import { buildVeniceWorkshopTools } from './workshop-tools'
 const inFlight = new Map<string, Promise<unknown>>()
 const retryGate=new GenerationRetryGate()
-export function veniceChatTools(sessionId: string,turnId='external',requester='owner',decisionSessionId=sessionId,access:{forceApproval?:boolean;discover?:boolean}={}) {
+export function veniceChatTools(sessionId: string,turnId='external',requester='owner',decisionSessionId=sessionId,access:{forceApproval?:boolean;discover?:boolean;external?:boolean;readSessionSources?:boolean}={}) {
   if (!access.discover) syncSessionApprovalScope(sessionId)
   const authorizations = new WeakMap<ImageChoice, {scope: string; revision: number; automatic: boolean}>()
   const options = () => veniceConfiguration().options
@@ -55,11 +59,54 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
   const imageTools = buildVeniceImageTools({
     models: async () => (await images()).map(row => ({ modelId: row.modelId, name: row.displayName, capabilities: row.capabilities, metadata: row.vendorMetadata })),
     choose: async (request, signal) => {
+      if (access.readSessionSources === false && request.referencePaths?.length) throw Error(ft('This endpoint cannot read files from the chat.'))
       const failure=await latestImage()
       if(failure?.status==='error'&&!await retryGate.allow(sessionId+':'+turnId,{id:failure.id,kind:ft('Image'),model:failure.model.modelId,error:failure.error||''},value=>retry(value,signal)))return null
-      const before = veniceConfiguration(); const scope = syncSessionApprovalScope(sessionId); const models = await images()
+      const before = veniceConfiguration()
+      const scope = syncSessionApprovalScope(sessionId)
+      const all = await images()
+      const requested = resolveRequestedVeniceImageModel(all, request.modelId, request.prompt)
+      const chosen = all.find(model => model.modelId === requested.modelId)
+      const edit = request.operation === 'edit' || chosen?.vendorMetadata?.veniceType === 'inpaint'
+      const latestTurnId = access.readSessionSources !== false && (request.useLatestAttachments ?? edit) && turnId !== 'external' ? turnId : undefined
+      const sourceFiles = await veniceChatSources(sessionId, 'image', {
+        paths: request.referencePaths, latestTurnId, maximum: 16, maxBytes: 10 * 1024 * 1024,
+      }, signal)
+      const models = edit ? all.filter(model => model.vendorMetadata?.veniceType === 'inpaint') : all
+      if (edit && !models.length) throw Error(ft('Enable a Venice image editing model to use this tool.'))
+      const matchedEdit = edit && chosen && models.find(model => sameImageFamily(model.modelId, chosen.modelId) &&
+        (!sourceFiles.length || acceptsImageReferences(model, sourceFiles.length)))
+      const samePrivacy = matchedEdit && (matchedEdit.modelId === chosen?.modelId || canAutoSelectReferenceModel(chosen, matchedEdit))
+      const suggested = edit && !chosen && !request.modelId && !requested.requiresChoice ? models.find(model =>
+        !sourceFiles.length || acceptsImageReferences(model, sourceFiles.length)) : undefined
+      const selectedModel = (samePrivacy ? matchedEdit : undefined) || suggested || chosen
+      const pending = { ...request, ...(edit ? { operation: 'edit' as const } : {}),
+        ...(selectedModel ? { modelId: selectedModel.modelId } : {}), ...(sourceFiles.length ? { useLatestAttachments: true } : {}) }
       const policy=access.forceApproval||isSharedChat(decisionSessionId)?{...sessionApprovals,allows:()=>false}:sessionApprovals
-      const approved = await requestSessionImageChoice(sessionId, request, models, request => routeSharedDecision<ImageChoice & {approvalMode?:ApprovalMode}|null>(decisionSessionId,requester,{kind:'image',prompt:request.prompt,modelId:request.modelId,count:request.count,aspectRatio:request.aspectRatio,extra_json:request.extraBody?JSON.stringify(request.extraBody):undefined,models:models.map(model=>({id:model.modelId,name:model.displayName,requiresReferences:!!model.capabilities?.inputReferences?.min,ratios:model.capabilities?.aspectRatio?.values,price:quickModelPrice({id:model.modelId,type:String(model.vendorMetadata?.veniceType||'image'),model_spec:model.vendorMetadata})}))},signal=>NiceModal.show(VeniceImageApproval,{models,request,signal,sessionId}) as Promise<ImageChoice & {approvalMode?:ApprovalMode}|null>,value=>value?{modelId:value.modelId,prompt:value.prompt,count:value.count,aspectRatio:value.aspectRatio,...(value.extraBody&&Object.keys(value.extraBody).length?{extra_json:JSON.stringify(value.extraBody)}:{})}:null,value=>{if(!value||typeof value!=='object'||!('modelId'in value))return null;const extraBody=parseExtraBody(value.extra_json||'');assertImageToolOptions(extraBody);const {extra_json,...approved}=value;return {...approved,referenceImages:[],...(extraBody?{extraBody}:{})}} ,signal),policy)
+      let remote = false
+      const approved = await requestSessionImageChoice(sessionId, pending, models, reviewed => routeSharedDecision<ImageChoice & {approvalMode?:ApprovalMode}|null>(
+        decisionSessionId, requester, {kind:'image',prompt:reviewed.prompt,modelId:reviewed.modelId,count:reviewed.count,aspectRatio:reviewed.aspectRatio,
+          extra_json:reviewed.extraBody?JSON.stringify(reviewed.extraBody):undefined,models:models.map(model=>({id:model.modelId,name:model.displayName,
+            requiresReferences:!!model.capabilities?.inputReferences?.min,ratios:model.capabilities?.aspectRatio?.values,
+            price:quickModelPrice({id:model.modelId,type:String(model.vendorMetadata?.veniceType||'image'),model_spec:model.vendorMetadata})}))},
+        signal=>NiceModal.show(VeniceImageApproval,{models,request:reviewed,signal,sessionId,sourceFiles}) as Promise<ImageChoice & {approvalMode?:ApprovalMode}|null>,
+        value=>value?{modelId:value.modelId,prompt:value.prompt,count:value.count,aspectRatio:value.aspectRatio,
+          ...(value.extraBody&&Object.keys(value.extraBody).length?{extra_json:JSON.stringify(value.extraBody)}:{})}:null,
+        value=>{
+          if(!value||typeof value!=='object'||!('modelId'in value))return null
+          const extraBody=parseExtraBody(value.extra_json||'')
+          assertImageToolOptions(extraBody)
+          const {extra_json,...confirmed}=value
+          remote = true
+          return {...confirmed,referenceImages:[],...(extraBody?{extraBody}:{})}
+        }, signal),policy)
+      if (approved && remote && sourceFiles.length) approved.choice.referenceImages = await Promise.all(sourceFiles.map(readVeniceFileDataUrl))
+      if (approved) {
+        const model = models.find(model => model.modelId === approved.choice.modelId)
+        const count = approved.choice.referenceImages.length
+        if (!model || count < (model.capabilities?.inputReferences?.min ?? (edit ? 1 : 0)) ||
+          (count > 0 && !acceptsImageReferences(model, count))) throw Error(ft('Choose a model and upload the references required in its details.'))
+      }
       const current = veniceConfiguration()
       if (before.apiKey !== current.apiKey || before.apiHost !== current.apiHost || scope !== syncSessionApprovalScope(sessionId)) throw new Error('Venice settings changed. Review the request again.')
       if (approved) authorizations.set(approved.choice, {scope, revision:sessionApprovals.revision(sessionId), automatic:approved.automatic})
@@ -105,6 +152,9 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
       sessionApprovals.remember(sessionId,{...descriptor,options:result.options??descriptor.options})
     }
     return result
+  }, (input, request, model, action) => {
+    if (access.readSessionSources === false && (input.file_path || Object.keys(input.references || {}).length)) throw Error(ft('This endpoint cannot read files from the chat.'))
+    return prepareChatMediaInput(sessionId, access.readSessionSources === false ? 'external' : turnId, input, request, model, action)
   })
   const rawTools: ToolSet = options().rawChatToolEnabled && !isSharedChat(decisionSessionId) ? {
     venice_raw: tool({
@@ -126,5 +176,6 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
       },
     }),
   } : {}
-  return internalVeniceMCP({ ...mediaTools, ...imageTools, ...rawTools })
+  const workshopTools = access.external ? {} : buildVeniceWorkshopTools(sessionId, turnId, requester, decisionSessionId, access.forceApproval)
+  return internalVeniceMCP({ ...mediaTools, ...imageTools, ...workshopTools, ...rawTools })
 }

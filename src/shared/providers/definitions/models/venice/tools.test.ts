@@ -50,3 +50,19 @@ describe('Venice chat media tools', () => {
 })
 
 it('uses human-edited advanced media parameters, keeping the approved model identity fixed',async()=>{const s=setup();s.confirm.mockResolvedValueOnce({approved:true,prompt:'Edited scene',options:{negative_prompt:'blur',resolution:'720p',duration:'5s'}});await s.call({action:'generate',kind:'video',model:'wan-video',prompt:'Original'});expect(s.service.start).toHaveBeenCalledWith(expect.objectContaining({model:'wan-video',prompt:'Edited scene',options:{negative_prompt:'blur',resolution:'720p',duration:'5s'}}));const next=setup();next.confirm.mockResolvedValueOnce({approved:true,options:{model:'other'}});await expect(next.call({action:'generate',kind:'video',model:'wan-video',prompt:'Scene'})).rejects.toThrow('dedicated model');expect(next.service.start).not.toHaveBeenCalled()})
+
+it('hands a local start image to video after approval and keeps its bytes out of the approval form', async () => {
+  const s = setup()
+  s.service.catalog.mockResolvedValue([{ id: 'wan-image-to-video', type: 'video', model_spec: { constraints: { image_input: true } } }])
+  const ref = 'data:image/png;base64,PRIVATE_SOURCE_BYTES'
+  const prepare = vi.fn().mockResolvedValue({ referenceOptions: { image_url: ref }, names: ['scene.png'] })
+  s.confirm.mockResolvedValue({ approved: true, options: { duration: '5s' } })
+  const { venice_media } = buildVeniceMediaTools('chat', s.service as unknown as VeniceMediaService, () => s.settings, s.confirm, prepare)
+  await (venice_media.execute as Function)({
+    action: 'generate', kind: 'video', model: 'wan-image-to-video', prompt: 'Animate',
+    references: { image_url: 'images/turn/1.png' },
+  }, { toolCallId: 'call', messages: [] })
+  expect(s.confirm).toHaveBeenCalledWith(expect.stringContaining('scene.png'), expect.objectContaining({ sources: ['scene.png'] }))
+  expect(JSON.stringify(s.confirm.mock.calls)).not.toContain('PRIVATE_SOURCE_BYTES')
+  expect(s.service.start).toHaveBeenCalledWith(expect.objectContaining({ options: { duration: '5s', image_url: ref } }))
+})

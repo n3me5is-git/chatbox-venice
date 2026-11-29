@@ -107,7 +107,7 @@ async function toolsFor(grant:LocalMCPGrant){
   const tools:ToolSet={}
   if(grant.permissions.readFiles||grant.permissions.writeFiles)Object.assign(tools,await buildSessionWorkspaceTools(grant.sessionId))
   if(!grant.permissions.execute){delete tools.session_js;delete tools.session_python}
-  if(grant.permissions.venice&&(!grant.application||(await getSessionSettings(grant.sessionId)).veniceToolsEnabled!==false))Object.assign(tools,veniceChatTools(grant.sessionId,'external','owner',grant.sessionId,{forceApproval:!!grant.application&&!grant.application.automaticStudio}))
+  if(grant.permissions.venice&&(!grant.application||(await getSessionSettings(grant.sessionId)).veniceToolsEnabled!==false))Object.assign(tools,veniceChatTools(grant.sessionId,'external','owner',grant.sessionId,{forceApproval:!!grant.application&&!grant.application.automaticStudio,external:true,readSessionSources:grant.permissions.readFiles}))
   if(grant.permissions.search){Object.assign(tools,buildWebSearchTools());tools.parse_link=parseLinkTool}
   Object.assign(tools,await modelTools(grant))
   if(grant.permissions.forwardMCP){
@@ -136,7 +136,7 @@ export async function localMCPTools(grant:LocalMCPGrant):Promise<LocalMCPTool[]>
 export async function describeRouterTools(grant: LocalMCPGrant): Promise<LocalMCPTool[]> {
   const tools = await modelTools(grant)
   if (grant.permissions.venice && (!grant.application?.providers || grant.application.providers.includes('venice'))) {
-    Object.assign(tools, veniceChatTools(grant.sessionId, 'external', 'owner', grant.sessionId, { discover: true }))
+    Object.assign(tools, veniceChatTools(grant.sessionId, 'external', 'owner', grant.sessionId, { discover: true, external: true, readSessionSources: grant.permissions.readFiles }))
   }
   return describeTools(grant, tools)
 }
