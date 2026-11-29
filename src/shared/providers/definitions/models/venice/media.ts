@@ -5,6 +5,7 @@ import type { RequestAdapter } from '../../../../types/adapters'
 import { mergeExtraBody } from '../../../../models/utils/extra-body'
 import { assertVeniceEnabled, type VeniceOptions } from './options'
 import { waitForMediaRecord } from './media-wait'
+import { topazVideoControls } from './topaz-video'
 
 export type MediaKind = 'speech' | 'transcription' | 'video' | 'music' | 'sound-effects' | 'voice-conversion'
 export type MediaRecord = {
@@ -14,7 +15,8 @@ export type MediaRecord = {
   credentialId: string; blobKey?: string; mime?: string; text?: string; error?: string; remoteCleaned?: boolean; cleanupOnly?: boolean;
 }
 export type MediaCatalogCache = { origin: string; credentialId: string; items: MediaCatalogItem[] }
-export type VoiceHandle = { id: string; model: string; name: string; origin: string; credentialId: string; createdAt: number; expiresAt: number }
+export type VoiceHandle = { id: string; model: string; name: string; origin: string; credentialId: string; createdAt: number; expiresAt: number; mcpEndpointId?: string; renewalDays?: number }
+export type VoiceCloningSpec = { mode?: string; accepted_formats?: string[]; min_sample_seconds?: number; max_sample_seconds?: number; retention_days?: number }
 export interface MediaStore {
   ensureStorage?():Promise<void>;
   putStream?(key:string,response:Response,mime:string,signal:AbortSignal):Promise<boolean>;
@@ -27,6 +29,7 @@ export type MediaConfiguration = { apiKey: string; apiHost?: string; options: Ve
 export type MediaInput = { kind: MediaKind; model: string; prompt: string; options?: Record<string, unknown>; file?: File; sessionId?: string; signal?: AbortSignal;protection?:string;durationSeconds?:number }
 export type MediaCatalogItem = { id: string; type: string; model_spec?: { name?: string; description?: string; voices?: string[]; default_voice?: string; supported_formats?: string[]; default_format?: string; constraints?: Record<string, unknown>; capabilities?: Record<string, unknown>; offline?: boolean; privacy?: string; uncensored?: boolean; traits?: string[]; model_sets?: string[]; modelSource?: string;
     pricing?: Record<string, unknown>; supports_lyrics?: boolean; lyrics_required?: boolean; supports_force_instrumental?: boolean; supports_lyrics_optimizer?: boolean; supports_loop?: boolean; supports_language_code?: boolean; supports_speed?: boolean;
+    voice_cloning?: VoiceCloningSpec; supports_custom_voice_id?: boolean;
     min_duration?: number; max_duration?: number; default_duration?: number; duration_options?: number[]; min_prompt_length?: number; prompt_character_limit?: number; lyrics_character_limit?: number; min_speed?: number; max_speed?: number; [key: string]: unknown } }
 const MAX_BYTES = 128 * 1024 * 1024
 const audioExtension=(name:string)=>{const extension=name.split('.').pop()?.toLowerCase()||'';return ({m4a:'mp4',wave:'wav',oga:'ogg'} as Record<string,string>)[extension]||extension}
@@ -61,6 +64,7 @@ const abortWait = (ms: number, signal: AbortSignal) => new Promise<void>((resolv
 export class VeniceMediaService {
   private updates: Promise<unknown> = Promise.resolve()
   private active = new Map<string, AbortController>()
+  private voiceWrites = Promise.resolve()
   private listeners = new Set<() => void>()
   constructor(private store: MediaStore, private configuration: () => MediaConfiguration, private request: RequestAdapter['apiRequest'], private pollMs = 5000) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
@@ -127,7 +131,7 @@ export class VeniceMediaService {
     const config = this.config()
     if (config.options.privacyFilter && config.options.privacyFilter !== 'all') requireModelPrivacy((await this.cachedCatalog()).find(model => model.id === input.model)?.model_spec, config.options.privacyFilter)
     if (!['video', 'music', 'sound-effects', 'voice-conversion'].includes(input.kind) && !(input.kind==='speech' && (await this.cachedCatalog()).some(item=>item.id===input.model&&item.type==='music'&&mediaCategory(item)==='speech'))) throw new Error('Quotes are available for queued media models')
-    const allowed = input.kind === 'video' ? ['duration', 'aspect_ratio', 'resolution', 'audio', 'video_url', 'upscale_factor', 'reference_video_total_duration'] : ['duration_seconds', 'character_count']
+    const allowed = input.kind === 'video' ? ['duration', 'aspect_ratio', 'resolution', 'audio', 'video_url', 'upscale_factor', 'enhancement_model', 'target_fps', 'slowdown_factor', 'reference_video_total_duration'] : ['duration_seconds', 'character_count']
     const merged = mergeExtraBody({ model: input.model }, input.options || {})
     if (typeof merged.model !== 'string' || !merged.model.trim()) throw new Error('Choose a model')
     const body: Record<string, unknown> = { model: merged.model }
@@ -144,7 +148,7 @@ export class VeniceMediaService {
     input.signal?.throwIfAborted()
     const config = this.config(input.kind)
     await this.store.ensureStorage?.()
-    if (!input.model.trim() || (!['transcription','voice-conversion'].includes(input.kind) && !input.prompt.trim())) throw new Error('Choose a model and enter a prompt')
+    if (!input.model.trim()) throw new Error('Choose a model')
     if (input.file && input.file.size > 25 * 1024 * 1024) throw new Error('Transcription file exceeds 25 MB')
     if (input.kind === 'transcription' && !input.file) throw new Error('Choose an audio or video file')
     if (input.kind === 'voice-conversion' && !input.file) throw new Error('Choose an audio recording to convert')
@@ -154,6 +158,11 @@ export class VeniceMediaService {
     const catalogMatch=catalog.find(item=>item.id===body.model)
     if(catalogMatch&&!supportsMediaKind(catalogMatch,input.kind))throw new Error('Choose a model from the selected content category')
     const known = catalog.find(item => item.id === body.model && supportsMediaKind(item,input.kind))
+    if (input.kind === 'video' && topazVideoControls(known)) {
+      if (!input.prompt.trim()) delete body.prompt
+    } else if (!['transcription','voice-conversion'].includes(input.kind) && !input.prompt.trim()) {
+      throw new Error('Choose a model and enter a prompt')
+    }
     const queuedSpeech=input.kind==='speech'&&known?.type==='music'
     if(queuedSpeech){body.prompt=body.input;delete body.input}
     requireModelPrivacy(known?.model_spec, config.options.privacyFilter)
@@ -189,6 +198,9 @@ export class VeniceMediaService {
         this.active.delete(record.id); void this.resume(record.id).catch(() => {})
       } else if (input.kind === 'speech') {
         await this.saveBinary(record.id, await this.api(config, '/audio/speech', body, controller.signal), controller.signal)
+        if (typeof body.voice === 'string' && body.voice.startsWith('vv_')) {
+          await this.renewVoice(record, body.voice).catch(() => {})
+        }
       } else {
         const form = new FormData(); form.set('file', input.file!); form.set('model', record.model); form.set('response_format', 'json')
         for (const [key, value] of Object.entries(input.options || {})) {
@@ -282,27 +294,42 @@ export class VeniceMediaService {
     const config = this.configuration(); const credentialId = await this.credential(config); const origin = mediaOrigin(config.apiHost)
     return (await this.store.readVoices?.() || []).filter(voice => voice.origin === origin && voice.credentialId === credentialId && voice.expiresAt > Date.now() && (!model || voice.model === model))
   }
+  private updateVoices(update: (voices: VoiceHandle[]) => VoiceHandle[]) {
+    const next = this.voiceWrites.then(async () => {
+      const voices = (await this.store.readVoices?.() || []).filter(voice => voice.expiresAt > Date.now())
+      await this.store.writeVoices?.(update(voices))
+    })
+    this.voiceWrites = next.catch(() => {})
+    return next
+  }
+  private renewVoice(record: MediaRecord, id: string) {
+    return this.updateVoices(voices => voices.map(voice =>
+      voice.id === id && voice.model === record.model && voice.credentialId === record.credentialId &&
+      voice.origin === record.origin && voice.renewalDays
+        ? { ...voice, expiresAt: Date.now() + voice.renewalDays * 86400000 } : voice))
+  }
   async removeVoice(id: string) {
     // Venice currently documents expiry, not a DELETE endpoint for zero-shot voice handles.
     // Removing this reference never claims to delete the server-side sample.
-    const voices = await this.store.readVoices?.() || []
-    await this.store.writeVoices?.(voices.filter(voice => voice.id !== id))
+    await this.updateVoices(voices => voices.filter(voice => voice.id !== id))
   }
-  async createVoice(model: string, file: File, name = '',signal?:AbortSignal) {
+  async createVoice(model: string, file: File, name = '', signal?: AbortSignal, mcpEndpointId?: string) {
     signal?.throwIfAborted()
     const config = this.config('speech')
     const entry = (await this.cachedCatalog()).find(item => item.id === model && item.type === 'tts')
     requireModelPrivacy(entry?.model_spec, config.options.privacyFilter)
-    const cloning = entry?.model_spec?.voice_cloning as { accepted_formats?: string[] } | undefined
+    const cloning = entry?.model_spec?.voice_cloning
     if (!cloning || !cloning.accepted_formats?.includes(audioExtension(file.name))) throw new Error('Choose a supported sample and a model with voice cloning')
     if (!file.size || file.size > 25 * 1024 * 1024) throw new Error('Voice samples must be between 1 byte and 25 MB')
     const form = new FormData(); form.set('model', model); form.set('file', file)
     const result = await (await this.api(config, '/audio/voices', form,signal)).json()
     if (typeof result.id !== 'string' || !/^vv_[\w-]+$/.test(result.id) || result.model !== model) throw new Error('Invalid Venice voice handle')
-    const details = entry?.model_spec?.voice_cloning as { retention_days?: number }
-    const voice: VoiceHandle = { id: result.id, model, name: name.trim().slice(0,100) || 'My cloned voice', origin: config.origin, credentialId: await this.credential(config), createdAt: Date.now(), expiresAt: Date.now() + (Number(details.retention_days) || 7) * 86400000 }
-    const voices = await this.store.readVoices?.() || []
-    await this.store.writeVoices?.([...voices.filter(item => item.expiresAt > Date.now()), voice])
+    const retention = Number(cloning.retention_days) || 7
+    const createdAt = Date.now()
+    const voice: VoiceHandle = { id: result.id, model, name: name.trim().slice(0,100) || 'My cloned voice',
+      origin: config.origin, credentialId: await this.credential(config), createdAt, expiresAt: createdAt + retention * 86400000,
+      mcpEndpointId, renewalDays: cloning.mode === 'persistent' ? retention : undefined }
+    await this.updateVoices(voices => [...voices.filter(item => item.id !== voice.id), voice])
     return voice
   }
 }

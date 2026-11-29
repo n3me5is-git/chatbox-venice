@@ -10,7 +10,7 @@ type RequestOutcome = {
 const calls = new Map<string, Map<string, RequestOutcome>>()
 
 /** Scope paid request IDs to the internal run, even when the client token is stable. */
-export async function runMCPRequestOnce(grant: LocalMCPGrant, key: string, input: unknown, work: () => Promise<unknown>) {
+export async function runMCPRequestOnce(grant: LocalMCPGrant, key: string, input: unknown, work: () => Promise<unknown>, retainResult = true) {
   const cache = calls.get(grant.token) ?? new Map<string, RequestOutcome>()
   calls.set(grant.token, cache)
   const canonical = JSON.stringify(input, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -34,7 +34,9 @@ export async function runMCPRequestOnce(grant: LocalMCPGrant, key: string, input
   void pending.then(result => {
     entry.settled = true
     entry.contextId = contextId(result) ?? entry.contextId
-    if (JSON.stringify(result ?? null).length > 64000) {
+    if (!retainResult) {
+      entry.work = Promise.resolve({ completed: true, resultRetained: false, message: 'The raw response was delivered once. This request_id will not run it again.' })
+    } else if (JSON.stringify(result ?? null).length > 64000) {
       entry.work = Promise.resolve({ completed:true, resultRetained:false, message:'The original operation completed. Retrieve saved files or inspect its context; this request_id will not run it again.' })
     }
   }, () => {

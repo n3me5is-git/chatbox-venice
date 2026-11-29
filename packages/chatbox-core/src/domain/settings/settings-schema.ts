@@ -93,6 +93,7 @@ export const VeniceSettingsSchema = VeniceProfileSchema.extend(VeniceChatSecurit
   videoEnabled: z.boolean().optional(),
   musicEnabled: z.boolean().optional(),
   chatToolsEnabled: z.boolean().optional(),
+  rawChatToolEnabled: z.boolean().optional(),
   chatToolsVeniceOnly: z.boolean().optional(),
   confirmMediaTools: z.boolean().optional(),
   profiles: z.array(z.object({ id: z.string(), name: z.string(), options: VeniceProfileSchema })).optional(),

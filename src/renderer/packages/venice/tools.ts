@@ -24,6 +24,8 @@ import { requestGenerationRetry } from '@/components/venice/GenerationFailure'
 import { routeSharedDecision,isSharedChat,assertSharedTurn } from '@/packages/collaboration/bridge'
 import {privacyAllowed} from '@shared/providers/definitions/models/venice/privacy'
 import {quickModelPrice} from '@shared/providers/definitions/models/venice/pricing'
+import { tool } from 'ai'
+import { callVeniceRaw, veniceRawDescription, veniceRawInput, veniceRawReview } from '@shared/providers/definitions/models/venice/raw-api'
 const inFlight = new Map<string, Promise<unknown>>()
 const retryGate=new GenerationRetryGate()
 export function veniceChatTools(sessionId: string,turnId='external',requester='owner',decisionSessionId=sessionId,access:{forceApproval?:boolean;discover?:boolean}={}) {
@@ -104,5 +106,25 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
     }
     return result
   })
-  return internalVeniceMCP({ ...mediaTools, ...imageTools })
+  const rawTools = options().rawChatToolEnabled && !isSharedChat(decisionSessionId) ? {
+    venice_raw: tool({
+      description: veniceRawDescription,
+      inputSchema: veniceRawInput,
+      execute: async (input, { abortSignal }) => {
+        const before = veniceConfiguration()
+        const message = ft('Raw requests bypass Studio and use standard HTTPS. Each request requires your approval and may incur charges.') + '\n' + veniceRawReview(input)
+        await installedVaultFor(platform)?.projects.assertSession(sessionId)
+        const result = await NiceModal.show(VeniceMediaApproval, { message, sessionId, signal: abortSignal }) as MediaApprovalDecision
+        if (!result.approved) throw Error(ft('Direct Venice API request was not approved'))
+        await installedVaultFor(platform)?.projects.assertSession(sessionId)
+        assertSharedTurn(decisionSessionId, requester)
+        const current = veniceConfiguration()
+        if (current.apiKey !== before.apiKey || current.options.enabled === false || current.options.chatToolsEnabled === false || !current.options.rawChatToolEnabled) {
+          throw Error(ft('Venice settings changed. Review the request again.'))
+        }
+        return callVeniceRaw(input, before.apiKey, abortSignal)
+      },
+    }),
+  } : {}
+  return internalVeniceMCP({ ...mediaTools, ...imageTools, ...rawTools })
 }

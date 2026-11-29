@@ -1,5 +1,12 @@
 # Changelog — Chatbox Venice
 
+## 1.57.4
+
+- Browse, preview, favorite and use public ElevenLabs voice IDs in Studio. Search and play public previews through the desktop MCP router.
+- Keep reusable voice clones scoped to the endpoint that created them, with expiry information.
+- Add the video-enhancement workflow and model-specific Topaz controls.
+- Add opt-in direct Venice inference API calls for Work chats and app-wide MCP endpoints.
+
 ## 1.57.3
 
 - Automatically remove delivered Studio files, abandoned generations, incomplete uploads and inactive Router and Shadow workspaces.

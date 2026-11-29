@@ -22,6 +22,23 @@ function setup(records: MediaRecord[] = []) {
 function show(service: ReturnType<typeof setup>, options = { audioEnabled: true, videoEnabled: true, musicEnabled: true }) { return render(<MantineProvider><VeniceStudio initialKind={service.testKind} service={service} options={options} /></MantineProvider>) }
 async function loadModels() { fireEvent.click(screen.getByRole('button', { name: "Load models" })); await waitFor(() => expect((screen.getByLabelText("Model", { selector: 'input' }) as HTMLInputElement).value).toBe('Kokoro')) }
 describe('Venice Studio simulated user journeys', () => {
+  it('selects a public voice in Studio and forwards its ID to the queued model', async () => {
+    const service = setup()
+    const id = 'IRHApOXLvnW57QJPQH2P'
+    service.catalog.mockResolvedValue([{ id: 'elevenlabs-tts-v4', type: 'music', model_spec: {
+      name: 'ElevenLabs v4', voices: ['Rachel'], supports_custom_voice_id: true,
+    } }])
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { items: [{ id, name: 'Adam', languages: ['en'] }], total: 1 } })))
+    show(service)
+    fireEvent.click(screen.getByRole('button', { name: 'Load models' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse ElevenLabs voices' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this voice' }))
+    expect((screen.getByLabelText('Custom voice ID') as HTMLInputElement).value).toBe(id)
+    fireEvent.change(screen.getByLabelText('Text to read'), { target: { value: 'A short test.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Generate speech' }))
+    await waitFor(() => expect(service.start).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ voice: id }) })))
+  })
+
   it('sends voice style separately from narration and removes it on an unsupported model', async () => {
     const service = setup()
     service.catalog.mockResolvedValue([{ id: 'tts-qwen3-1-7b', type: 'tts', model_spec: { name: 'Qwen Voice', voices: ['Vivian'] } }, models[0]])
