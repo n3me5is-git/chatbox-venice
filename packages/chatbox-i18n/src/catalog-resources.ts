@@ -1,4 +1,9 @@
 export const catalogItalian={
+  'Drop files here or click to browse':'Trascina qui i file o clicca per sceglierli',
+  'Drop a file here or click to browse':'Trascina qui un file o clicca per sceglierlo',
+  'Drop files individually. Folders are not accepted here.':'Trascina i singoli file. Questo campo accetta solo file.',
+  'Drop one file at a time for this field.':'Trascina un solo file in questo campo.',
+  'Choose files in a format supported by this field.':'Scegli file in un formato supportato da questo campo.',
   'Direct Venice API URL':'URL diretto delle API Venice',
   'Direct HTTP request. The body is streamed after approval.':'Richiesta HTTP diretta. Il contenuto viene trasmesso dopo l’approvazione.',
   'Request size: {{bytes}} bytes':'Dimensione della richiesta: {{bytes}} byte',

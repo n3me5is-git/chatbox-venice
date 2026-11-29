@@ -3,6 +3,7 @@
 ## 1.57.5
 
 - Add a direct HTTP URL for opted-in Venice MCP endpoints, with streaming, 50 MiB binary transfers and support for larger base64 video requests.
+- Drag files into the desktop upload dialog in Venice Studio and the image generator.
 
 ## 1.57.4
 

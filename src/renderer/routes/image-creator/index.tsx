@@ -223,7 +223,7 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
   const imageModelGroups = useMemo(() => onlyVenice ? allImageModelGroups.filter(group => group.providerId === 'venice') : allImageModelGroups, [allImageModelGroups, onlyVenice])
   const Frame = embedded ? ImageCreatorEmbeddedFrame : Page
   const [imageSettingsOpen,setImageSettingsOpen]=useState(false)
-  const uploadSource=()=>chooseUploadSource({device:()=>fileInputRef.current?.click(),accept:'image/png,image/jpeg,image/webp',multiple:true,onLocal:files=>void handleImageUpload(files)})
+  const uploadSource=()=>chooseUploadSource({device:()=>fileInputRef.current?.click(),accept:'image/png,image/jpeg,image/webp',multiple:true,onLocal:files=>void handleImageUpload(files),onDeviceFiles:files=>void handleImageUpload(files)})
   const [batchCount, setBatchCount] = useState(1)
   const [saveProtected,setSaveProtected]=useState(false)
   const vault=vaultRuntimeFor(platform)

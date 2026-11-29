@@ -8,10 +8,7 @@ import { mediaContentHash } from './media-content-hash'
 export type ContentKind = 'image'|'audio'|'video'|'document'
 export type LibraryKind = ContentKind|'vault'
 export type LocalLibraryItem = { id:string; name:string; kind:ContentKind; key:string; mime?:string; thumbnail?:string;category?:string;scope?:string;bytes?:number;alias?:string;sourceId?:string }
-export function acceptsLocalFile(file: Pick<File,'name'|'type'>, accept='') {
-  if(!accept.trim()) return true
-  return accept.split(',').map(value=>value.trim().toLowerCase()).some(value=>value.startsWith('.')?file.name.toLowerCase().endsWith(value):value.endsWith('/*')?file.type.toLowerCase().startsWith(value.slice(0,-1)):file.type.toLowerCase()===value)
-}
+export { matchesFileAccept as acceptsLocalFile } from '@shared/file-extensions'
 export async function localLibraryPage(kind:LibraryKind,cursor=0,protection:'public'|'protected'='public',category='all',allowedScopes?:ReadonlySet<string>):Promise<{items:LocalLibraryItem[];next:number|null}> {
   const temporary=await (await import('./local-mcp/temporary')).temporaryMCPSessionIds()
   const access=installedVaultFor(platform)?.projects
