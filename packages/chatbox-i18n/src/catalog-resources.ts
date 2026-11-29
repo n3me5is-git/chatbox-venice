@@ -6,6 +6,8 @@ export const catalogItalian={
   'Direct Venice API request was not approved':'Richiesta diretta alle API Venice non approvata',
   'Video enhancement':'Miglioramento video',
   'Enhance video':'Migliora video',
+  'Video to enhance':'Video da migliorare',
+  'MP4, MOV or WebM. The complete request must be under 34 MB.':'MP4, MOV o WebM. La richiesta completa deve essere inferiore a 34 MB.',
   'Enhancement prompt (optional)':'Istruzioni di miglioramento (facoltative)',
   'Enhancement engine':'Motore di miglioramento',
   'Creativity':'Creatività',

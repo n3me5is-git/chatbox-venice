@@ -33,7 +33,10 @@ export function buildVeniceImageRequest(model:Pick<ProviderModelInfo,'modelId'|'
   if(params.aspectRatio&&params.aspectRatio!=='auto'&&ratios?.length&&!ratios.includes(params.aspectRatio))throw new Error('This model does not support the selected aspect ratio. Choose Auto or a ratio from the model details.')
   if ((image.width === undefined) !== (image.height === undefined)) throw new Error('Set both image width and height')
   if (image.width !== undefined && params.aspectRatio && params.aspectRatio !== 'auto') throw new Error('Choose pixel dimensions or aspect ratio, not both')
-  const format = image.format || 'png'
+  const formatOption = editing ? 'output_format' : 'format'
+  const explicitFormat = model.extraBody?.[formatOption]
+  const format = model.extraBody?.transparent_background === true && explicitFormat === undefined && image.format === 'jpeg'
+    ? 'png' : image.format || 'png'
   const common = {
     prompt: params.prompt,
     safe_mode: settings.imageSafeMode ?? true,
@@ -57,5 +60,5 @@ export function buildVeniceImageRequest(model:Pick<ProviderModelInfo,'modelId'|'
   if ((editing ? request.modelId : request.model) !== model.modelId || request.prompt !== params.prompt || (!editing && request.variants !== 1)) throw new Error('Model, prompt and quantity must match the approved request. Use the dedicated controls instead of overriding them in JSON.')
   if (request.transparent_background === true && (!controls.transparentBackground || !['png', 'webp'].includes(String(editing ? request.output_format : request.format)))) throw new Error('Transparent backgrounds require a supporting model and PNG or WebP output.')
   if(editing&&JSON.stringify(request.images)!==JSON.stringify(references.map(ref=>ref.imageUrl))||!editing&&references.length&&JSON.stringify(request.style_references)!==JSON.stringify(references.map(ref=>({image:ref.imageUrl}))))throw new Error('Reference images must match the approved request. Use the dedicated image controls instead of JSON.')
-  return { request, editing, format, path: `/image/${editing ? 'multi-edit' : 'generate'}` }
+  return { request, editing, format: String(request[formatOption] ?? format), path: `/image/${editing ? 'multi-edit' : 'generate'}` }
 }

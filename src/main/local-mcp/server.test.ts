@@ -30,7 +30,7 @@ it('delivers a public ElevenLabs preview as standard MCP audio only through a gr
   const { server, backend } = await fixture()
   const voiceId = 'IRHApOXLvnW57QJPQH2P'
   backend.callTool = vi.fn(async () => ({ voiceId, mimeType: 'audio/mpeg', data: 'AQID' }))
-  const state = await server.start({ sessionId: 'application', port: 0,
+  const state = await server.start({ sessionId: 'application', port: 0, endpointId: crypto.randomUUID(),
     application: LocalMCPApplicationSchema.parse({ mode: 'router', name: 'Venice' }),
     permissions: { ...defaultLocalMCPPermissions, venice: true } }) as LocalMCPGrant
   const client = new Client({ name: 'voice-preview-test', version: '1.0' })

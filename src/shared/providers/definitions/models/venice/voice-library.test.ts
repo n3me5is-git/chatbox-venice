@@ -62,5 +62,7 @@ describe('Venice Studio voice and enhancement contracts', () => {
     expect(await callVeniceRaw(args, 'test-key', undefined, request)).toEqual({ status: 400, ok: false, mimeType: 'application/json', json: { error: 'invalid model' } })
     expect(String(request.mock.calls[0][0])).toBe('https://api.venice.ai/api/v1/video/quote?type=video')
     expect(request.mock.calls[0][1]).toMatchObject({ redirect: 'error', credentials: 'omit', headers: { Authorization: 'Bearer test-key' } })
+    request.mockResolvedValue(new Response(null, { status: 204 }))
+    expect(await callVeniceRaw({ method: 'DELETE', path: '/example/id' }, 'test-key', undefined, request)).toMatchObject({ status: 204, ok: true })
   })
 })

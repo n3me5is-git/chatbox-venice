@@ -27,13 +27,17 @@ export const studioWorkflow = {
 export function describeStudioImage(model: ImageModelOption) {
   const refs = model.capabilities?.inputReferences
   const edit = model.vendorMetadata?.veniceType === 'inpaint'
+  const advanced = imageStudioCapabilities(model)
   return {
     kind: 'image', model: model.modelId, name: model.displayName,
     documentation: docs + (edit ? 'image/multi-edit' : 'image/generate'),
     metadata: model.vendorMetadata,
     inputs: { prompt: { required: true }, referencePaths: refs ? { ...refs, role: edit ? 'edit-source' : 'style-reference' } : null },
     aspectRatios: model.capabilities?.aspectRatio?.values,
-    advanced: imageStudioCapabilities(model),
+    advanced: { ...advanced, ...(advanced.transparentBackground ? { transparentBackgroundOption: {
+      field: 'options.transparent_background', value: true, formatField: edit ? 'options.output_format' : 'options.format',
+      formats: ['png', 'webp'],
+    } } : {}) },
     pricing: model.vendorMetadata?.pricing,
     example: { action: 'validate', kind: 'image', model: model.modelId, prompt: 'A sunlit coastal landscape in soft watercolor.', ...(refs?.min ? { referencePaths: ['input/source.png'] } : {}) },
     workflow: studioWorkflow,

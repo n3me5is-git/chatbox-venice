@@ -24,7 +24,7 @@ import { requestGenerationRetry } from '@/components/venice/GenerationFailure'
 import { routeSharedDecision,isSharedChat,assertSharedTurn } from '@/packages/collaboration/bridge'
 import {privacyAllowed} from '@shared/providers/definitions/models/venice/privacy'
 import {quickModelPrice} from '@shared/providers/definitions/models/venice/pricing'
-import { tool } from 'ai'
+import { tool, type ToolSet } from 'ai'
 import { callVeniceRaw, veniceRawDescription, veniceRawInput, veniceRawReview } from '@shared/providers/definitions/models/venice/raw-api'
 const inFlight = new Map<string, Promise<unknown>>()
 const retryGate=new GenerationRetryGate()
@@ -106,7 +106,7 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
     }
     return result
   })
-  const rawTools = options().rawChatToolEnabled && !isSharedChat(decisionSessionId) ? {
+  const rawTools: ToolSet = options().rawChatToolEnabled && !isSharedChat(decisionSessionId) ? {
     venice_raw: tool({
       description: veniceRawDescription,
       inputSchema: veniceRawInput,

@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { readMediaBytes } from './media'
 
 const base = 'https://api.venice.ai/api/v1'
+const credentialManagement = /^\/(?:api[_-]?keys|keys|x402|accounts?|users?|auth|admin)(?:\/|$)/i
+const keyInformation = new Set(['/api_keys/rate_limits', '/api_keys/rate_limit_logs'])
 const field = z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/)
 const file = z.object({
   field, name: z.string().regex(/^[\w .()\-]{1,160}$/),
@@ -21,7 +23,7 @@ export const veniceRawDescription = 'Make a direct authenticated request to the 
 
 export function veniceRawUrl(input: VeniceRawInput) {
   if (!/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(input.path) ||
-    /^\/(?:api[_-]?keys|keys|x402|accounts?|users?|auth|admin)(?:\/|$)/i.test(input.path)) {
+    (credentialManagement.test(input.path) && !(input.method === 'GET' && keyInformation.has(input.path)))) {
     throw Error('Use an inference API path relative to Venice v1')
   }
   const url = new URL(base + input.path)
@@ -64,8 +66,9 @@ export async function callVeniceRaw(input: VeniceRawInput, apiKey: string, signa
   const timeout = AbortSignal.timeout(90_000)
   const response = await request(url, { method: input.method, headers, body, redirect: 'error', credentials: 'omit',
     referrerPolicy: 'no-referrer', signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
-  const mimeType = (response.headers.get('content-type') ?? 'application/octet-stream').split(';')[0].toLowerCase()
+  const mimeType = (response.headers.get('content-type') ?? 'application/octet-stream').split(';')[0].trim().toLowerCase()
   const result = { status: response.status, ok: response.ok, mimeType }
+  if (!response.body) return result
   const bytes = await readMediaBytes(response, 6 * 1024 * 1024)
   try {
     if (mimeType.endsWith('/json') || mimeType.endsWith('+json')) {

@@ -6,6 +6,7 @@
 - Keep reusable voice clones scoped to the endpoint that created them, with expiry information.
 - Add the video-enhancement workflow and model-specific Topaz controls.
 - Add opt-in direct Venice inference API calls for Work chats and app-wide MCP endpoints.
+- Show the transparent background control next to image prompts for compatible Venice models.
 
 ## 1.57.3
 
