@@ -1,5 +1,14 @@
 export const pdfExts = ['.pdf']
 
+/** Matches the accept tokens used by a native file input. */
+export function matchesFileAccept(file: { name: string; type: string }, accept = '') {
+  if (!accept.trim()) return true
+  const name = file.name.toLowerCase()
+  const mime = file.type.toLowerCase()
+  return accept.split(',').map(token => token.trim().toLowerCase()).some(token =>
+    token === '*/*' || (token.startsWith('.') ? name.endsWith(token) : token.endsWith('/*') ? mime.startsWith(token.slice(0, -1)) : mime === token))
+}
+
 export function isPdfFilePath(filePath: string) {
   return pdfExts.some((ext) => filePath.toLowerCase().endsWith(ext))
 }

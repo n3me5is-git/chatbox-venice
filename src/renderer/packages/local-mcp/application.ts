@@ -6,7 +6,9 @@ import {validatedToolSchema} from '@shared/validated-tool-schema'
 import {applicationConversationTool} from './conversation'
 import {asSchema,tool,type ToolSet} from 'ai'
 import {z} from 'zod'
-import {LocalMCPApplicationSchema,isLocalMCPVeniceSearch,localMCPObservation,localMCPAllows,localMCPAllowsDuringLock,localMCPBackgroundAllowed,localMCPGrantAllows,type LocalMCPGrant,type LocalMCPRequest} from '@shared/local-mcp'
+import {LocalMCPApplicationSchema,isLocalMCPVeniceSearch,localMCPObservation,localMCPAllows,localMCPAllowsDuringLock,localMCPBackgroundAllowed,localMCPGrantAllows,localMCPVeniceHttpUrl,type LocalMCPGrant,type LocalMCPRequest} from '@shared/local-mcp'
+import { veniceHttpBodyLimit, veniceHttpMaxBytes, veniceHttpMethods, veniceHttpReadOnly, veniceHttpVideoJsonMaxBytes, veniceInferencePath } from '@shared/venice-http'
+import { forkT as ft } from '@/i18n/fork'
 import {SessionSettingsSchema,type SessionSettings} from '@shared/types'
 import {MultiAgentPolicySchema} from '@shared/multi-agent'
 import {rendererApplication} from '@/app/renderer-application'
@@ -26,6 +28,10 @@ const disposing=new Map<string,Promise<void>>()
 const creating=new Map<string,Promise<string>>()
 const lastActivity = new Map<string, number>()
 const vault=()=>vaultRuntimeFor(platform)
+const veniceHttpMetadata = z.object({
+  method: z.enum(veniceHttpMethods), path: z.string().max(300), query: z.string().max(16_000),
+  contentType: z.string().max(1024).optional(), bytes: z.number().int().min(0).max(veniceHttpVideoJsonMaxBytes),
+}).strict()
 const idSchema=z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)
 const optionsSchema=z.object({provider:z.string().min(1).max(128).optional(),modelId:z.string().min(1).max(256).optional(),temperature:z.number().min(0).max(2).optional(),topP:z.number().min(0).max(1).optional(),maxTokens:z.number().int().min(1).max(128000).optional(),contextTokenLimit:z.number().int().min(1024).max(10000000).optional(),webBrowsing:z.boolean().optional(),veniceToolsEnabled:z.boolean().optional(),providerOptionsByModel:z.record(z.string(),z.unknown()).optional(),multiAgent:MultiAgentPolicySchema.optional()}).strict()
 async function live(grant:LocalMCPGrant,signal?:AbortSignal,lockSafe=false){
@@ -267,15 +273,25 @@ function appTools(grant:LocalMCPGrant,signal:AbortSignal,locked=false):ToolSet{
   return {
     venice_studio:applicationStudioTool(grant,signal,async requested=>{const id=grant.application!.mode==='router'?await defaultContext(grant,signal):requested;if(!id)throw Error('A sessionId is required');await authorized(grant,id,signal);return id},id=>authorized(grant,id,signal),(id,input,work)=>unique(grant,id,input,work),locked),
     venice_voice_library: applicationVoiceLibraryTool(grant, signal, locked),
+    venice_raw_transport: tool({
+      description: 'Discover the loopback HTTP base URL for curl or another HTTP client. Send uploads or receive binary media and streaming responses directly over HTTP. Use the same local MCP bearer credential. Paid writes follow the endpoint approval policy. The published Venice OpenAPI routes, parameters and queue cleanup rules apply.',
+      inputSchema: z.object({}).strict(),
+      execute: async () => ({ baseUrl: localMCPVeniceHttpUrl(grant), maxRequestBytes: veniceHttpMaxBytes,
+        maxVideoJsonRequestBytes: veniceHttpVideoJsonMaxBytes, maxResponseBytes: veniceHttpMaxBytes,
+        methods: veniceHttpMethods, requiresContentLengthForUploads: true,
+        authorization: 'Reuse the configured local MCP bearer token, if present.',
+        openApi: 'https://docs.venice.ai/swagger.yaml',
+      }),
+    }),
     venice_raw: tool({
-      description: veniceRawDescription,
+      description: veniceRawDescription + ' For larger files and streaming, call venice_raw_transport and use the returned HTTP base URL.',
       inputSchema: veniceRawInput,
       execute: async input => {
         const config = veniceConfiguration()
         if (!config.apiKey || config.options.enabled === false) throw Error('Configure and enable Venice first')
         const detail = veniceRawReview(input)
         const run = async () => {
-          if (input.method !== 'GET' && !app.automaticStudio) {
+          if (!veniceHttpReadOnly(input.method) && !app.automaticStudio) {
             if (locked) throw Error('Unlock Chatbox to approve direct Venice API requests')
             const { requestExternalModelApproval } = await import('./model-approval')
             const approved = await requestExternalModelApproval(grant, { provider: 'venice', modelId: 'Venice raw API',
@@ -287,7 +303,7 @@ function appTools(grant:LocalMCPGrant,signal:AbortSignal,locked=false):ToolSet{
           if (current.apiKey !== config.apiKey || current.options.enabled === false) throw Error('Venice configuration changed; review a new request')
           return callVeniceRaw(input, config.apiKey, signal)
         }
-        if (input.method === 'GET') return run()
+        if (veniceHttpReadOnly(input.method)) return run()
         if (!input.request_id) throw Error('A stable request_id is required for raw writes')
         return unique(grant, 'venice-raw:' + input.request_id, input, run, false)
       },
@@ -353,6 +369,30 @@ export async function handleApplicationMCP(request:LocalMCPRequest,signal:AbortS
   if (request.locked && !await vault().projects.isApplicationLocked()) throw Error('Wait for Chatbox to finish locking and try again')
   if(request.operation==='list_resources')return [] // No automatic enumeration of app data.
   if(request.operation==='read_resource')throw Error('Use app_resources with an authorized context')
+  if (request.operation === 'authorize_venice_http') {
+    if (!localMCPGrantAllows(grant, 'venice_raw')) throw Error('This operation exceeds the endpoint permissions')
+    const input = veniceHttpMetadata.parse(request.arguments)
+    if (!veniceInferencePath(input.method, input.path) || input.bytes > veniceHttpBodyLimit(input.path, input.contentType)) throw Error('Invalid Venice transfer')
+    const config = veniceConfiguration()
+    if (!config.apiKey || config.options.enabled === false) throw Error('Configure and enable Venice first')
+    if (!veniceHttpReadOnly(input.method) && !grant.application?.automaticStudio) {
+      if (request.locked) throw Error('Unlock Chatbox to approve direct Venice API requests')
+      const { requestExternalModelApproval } = await import('./model-approval')
+      const detail = [
+        input.method + ' ' + input.path + input.query.slice(0, 2000),
+        ft('Direct HTTP request. The body is streamed after approval.'),
+        ft('Request size: {{bytes}} bytes', { bytes: input.bytes }),
+        input.contentType,
+      ].filter(Boolean).join('\n')
+      const approved = await requestExternalModelApproval(grant, { provider: 'venice', modelId: 'Venice raw HTTP',
+        messages: [{ role: 'user', content: detail }], maxOutputTokens: 0 }, signal)
+      if (!approved) throw Error('Direct Venice API request was not approved')
+    }
+    await live(grant, signal)
+    const current = veniceConfiguration()
+    if (current.apiKey !== config.apiKey || current.options.enabled === false) throw Error('Venice configuration changed; review a new request')
+    return current.apiKey
+  }
   let definitions=appTools(grant,signal,request.locked)
   if(grant.permissions.knowledge&&grant.application?.mode!=='router'&&grant.application?.knowledgeCollectionIds?.length)Object.assign(definitions,await(await import('./knowledge')).applicationKnowledgeTools(grant,signal,()=>live(grant,signal)))
   if(grant.application!.mode==='router'){
@@ -361,7 +401,7 @@ export async function handleApplicationMCP(request:LocalMCPRequest,signal:AbortS
     const id = sessionTool ? await defaultContext(grant,signal) : ''
     const scoped = bound(grant,id)
     const listed = listing ? await describeRouterTools(grant) : sessionTool ? await localMCPTools(scoped) : []
-    definitions=Object.fromEntries(Object.entries(definitions).filter(([name])=>['app_resources','app_cleanup','app_upload','venice_studio','venice_voice_library','venice_raw'].includes(name)))
+    definitions=Object.fromEntries(Object.entries(definitions).filter(([name])=>['app_resources','app_cleanup','app_upload','venice_studio','venice_voice_library','venice_raw','venice_raw_transport'].includes(name)))
     for(const member of listed){
       if(!['app_model','app_models','venice_image','venice_media'].includes(member.name)||!localMCPAllows(grant.permissions,member.name))continue
       const paid=member.name!=='app_models',schema=structuredClone(member.inputSchema)
@@ -386,7 +426,7 @@ export async function handleApplicationMCP(request:LocalMCPRequest,signal:AbortS
   const validated=await asSchema(member.inputSchema).validate?.(request.arguments||{})
   if(!validated?.success)throw Error('Invalid application tool arguments')
   const input=validated.value as Record<string,unknown>,destructive=request.name==='app_cleanup'||request.name==='app_contexts'&&input.action==='delete'
-  const catalogRequest = ['venice_voice_library', 'venice_raw'].includes(request.name) ||
+  const catalogRequest = ['venice_voice_library', 'venice_raw', 'venice_raw_transport'].includes(request.name) ||
     request.name === 'venice_studio' && ['catalog', 'describe', 'voices'].includes(String(input.action))
   const target=request.name==='app_cleanup'||isLocalMCPVeniceSearch(request.name)||catalogRequest?undefined:grant.application!.mode==='router'?await defaultContext(grant,signal):typeof input.sessionId==='string'?input.sessionId:undefined
   if(target)await authorized(grant,target,signal,request.name==='app_resources')

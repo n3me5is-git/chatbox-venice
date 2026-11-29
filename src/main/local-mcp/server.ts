@@ -4,12 +4,15 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema,ListToolsRequestSchema,ListResourcesRequestSchema,ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { LocalMCPClientTokenSchema,LocalMCPStartSchema,localMCPGrantAllows,type LocalMCPStart,type LocalMCPState,type LocalMCPGrant,type LocalMCPTool } from '../../shared/local-mcp'
+import { veniceHttpPrefix } from '../../shared/venice-http'
+import { proxyVeniceHTTP, type OpenVeniceRequest, type VeniceHttpApproval } from './venice-http'
 
 export interface LocalMCPBackend {
   listTools(grant:LocalMCPGrant,signal:AbortSignal):Promise<LocalMCPTool[]>
   callTool(grant:LocalMCPGrant,name:string,args:Record<string,unknown>,callId:string,signal:AbortSignal):Promise<unknown>
   listResources(grant:LocalMCPGrant,signal:AbortSignal):Promise<any[]>
   readResource(grant:LocalMCPGrant,uri:string,signal:AbortSignal):Promise<any>
+  authorizeVeniceHTTP?(grant: LocalMCPGrant, metadata: VeniceHttpApproval, signal: AbortSignal): Promise<string>
 }
 function deny(response:ServerResponse,status:number,message:string){if(!response.headersSent)response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify({jsonrpc:'2.0',id:null,error:{code:-32000,message}}))}
 /** Each listener has a fresh internal grant even when its client credential is remembered. */
@@ -18,7 +21,8 @@ export class LocalMCPServer {
   private grant:LocalMCPGrant|undefined
   private accessToken: string | undefined
   private pending=new Map<string,AbortController>()
-  constructor(private readonly backend:LocalMCPBackend){}
+  private veniceRequests = new Set<AbortController>()
+  constructor(private readonly backend:LocalMCPBackend, private readonly openVeniceRequest?: OpenVeniceRequest){}
   state():LocalMCPState{return this.grant?structuredClone({...this.grant, ...(this.accessToken !== undefined ? {accessToken:this.accessToken} : {})}):{running:false}}
   async start(input:LocalMCPStart, accessToken?: string){
     const parsed=LocalMCPStartSchema.parse(input)
@@ -30,7 +34,7 @@ export class LocalMCPServer {
     await this.stop()
     const token=randomBytes(32).toString('base64url'),startedAt=Date.now()
     const http=createServer((request,response)=>{void this.handle(request,response).catch(()=>deny(response,500,'Local MCP request failed'))})
-    http.maxConnections=16;http.headersTimeout=10000;http.requestTimeout=30000;http.keepAliveTimeout=5000
+    http.maxConnections=16;http.headersTimeout=10000;http.requestTimeout=90000;http.keepAliveTimeout=5000
     this.http=http
     try{await new Promise<void>((resolve,reject)=>{http.once('error',reject);http.listen(parsed.port,'127.0.0.1',()=>{http.off('error',reject);resolve()})})}
     catch(error){this.http=undefined;http.close();throw error}
@@ -40,9 +44,36 @@ export class LocalMCPServer {
     return this.state()
   }
   async stop(){
+    this.cancelVeniceRequests()
     this.grant=undefined;this.accessToken=undefined;for(const pending of this.pending.values())pending.abort();this.pending.clear()
     const http=this.http;this.http=undefined
     if(http){http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()))}
+  }
+  cancelVeniceRequests() {
+    for (const controller of this.veniceRequests) controller.abort()
+  }
+  private async handleVeniceHTTP(request: IncomingMessage, response: ServerResponse, grant: LocalMCPGrant) {
+    const authorize = this.backend.authorizeVeniceHTTP
+    if (request.headers['sec-fetch-site'] !== undefined || !authorize || !localMCPGrantAllows(grant, 'venice_raw')) {
+      request.resume(); deny(response, 403, 'Direct Venice API access is not allowed for this endpoint'); return
+    }
+    if (this.veniceRequests.size >= 2) {
+      request.resume(); deny(response, 429, 'Too many simultaneous Venice transfers'); return
+    }
+    const controller = new AbortController()
+    this.veniceRequests.add(controller)
+    const timer = setTimeout(() => controller.abort(), 5 * 60 * 1000)
+    const abort = () => controller.abort()
+    response.once('close', abort)
+    request.once('aborted', abort)
+    try {
+      await proxyVeniceHTTP(request, response, controller.signal, metadata => authorize(grant, metadata, controller.signal), this.openVeniceRequest)
+    } finally {
+      clearTimeout(timer)
+      request.removeListener('aborted', abort)
+      response.removeListener('close', abort)
+      this.veniceRequests.delete(controller)
+    }
   }
   private async handle(request:IncomingMessage,response:ServerResponse){
     const grant=this.grant
@@ -61,6 +92,7 @@ export class LocalMCPServer {
         request.resume();deny(response,401,'A valid local MCP bearer token is required');return
       }
     }
+    if(request.url?.startsWith(veniceHttpPrefix + '/')) { await this.handleVeniceHTTP(request, response, grant); return }
     if(request.url!=='/mcp'){request.resume();deny(response,404,'Unknown MCP endpoint');return}
     if(request.method!=='POST'){request.resume();deny(response,405,'Use MCP Streamable HTTP POST requests');return}
     if(Number(request.headers['content-length'])>512*1024){request.resume();deny(response,413,'MCP request exceeds the size limit');return}

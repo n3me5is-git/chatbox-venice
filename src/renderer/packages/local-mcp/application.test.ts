@@ -80,10 +80,14 @@ it('keeps voice lookup and authorized raw inference outside temporary workspaces
   try {
     await expect(call(g, 'venice_voice_library', { action: 'search' })).resolves.toEqual({ voices: [] })
     await expect(call(g, 'venice_raw', known)).resolves.toMatchObject({ ok: true, json: { data: [] } })
+    await expect(call(g, 'venice_raw_transport')).resolves.toMatchObject({ baseUrl: 'http://127.0.0.1:3000/venice/api/v1',
+      maxResponseBytes: 50 * 1024 * 1024, maxVideoJsonRequestBytes: 68 * 1024 * 1024 })
+    await expect(call(g, 'authorize_venice_http')).rejects.toThrow('permissions')
     expect(fetch).toHaveBeenCalledOnce()
     expect(state.count).toBe(0)
     g.application!.veniceRaw = false
     await expect(call(g, 'venice_raw', known)).rejects.toThrow('permissions')
+    await expect(call(g, 'venice_raw_transport')).rejects.toThrow('permissions')
     expect(fetch).toHaveBeenCalledOnce()
   } finally { fetch.mockRestore() }
 })

@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events'
 import { expect,it,vi } from 'vitest'
 import { defaultLocalMCPPermissions,LocalMCPApplicationSchema } from '../../shared/local-mcp'
-const state=vi.hoisted(()=>({handlers:new Map<string,Function>(),backend:undefined as any,grant:{running:false} as any}))
+const state=vi.hoisted(()=>({handlers:new Map<string,Function>(),backend:undefined as any,grant:{running:false} as any,cancelTransfer:vi.fn()}))
 vi.mock('electron',()=>({app:{on:vi.fn()},ipcMain:{handle:(name:string,handler:Function)=>state.handlers.set(name,handler)}}))
-vi.mock('./server',()=>({LocalMCPServer:class{constructor(backend:any){state.backend=backend}state(){return state.grant}async stop(){state.grant={running:false}}async start(config:any){return state.grant={...config,running:true,url:'http://127.0.0.1:3000/mcp',token:'temporary-token',startedAt:1}}}}))
+vi.mock('./server',()=>({LocalMCPServer:class{constructor(backend:any){state.backend=backend}state(){return state.grant}cancelVeniceRequests(){state.cancelTransfer()}async stop(){state.grant={running:false}}async start(config:any){return state.grant={...config,running:true,url:'http://127.0.0.1:3000/mcp',token:'temporary-token',startedAt:1}}}}))
 import { registerLocalMCPIPC } from './ipc'
 function fixture(){
   const frame={url:'file:///app/index.html',routingId:1,processId:2},sender=Object.assign(new EventEmitter(),{mainFrame:frame,isDestroyed:()=>false,send:vi.fn()})

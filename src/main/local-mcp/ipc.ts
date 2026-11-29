@@ -10,7 +10,7 @@ export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
   let suspended=false
   let locked=false
   let suspensionVersion=0
-  const pending=new Map<string,{resolve:(value:any)=>void;reject:(error:Error)=>void;cancel:()=>void;token:string}>()
+  const pending=new Map<string,{resolve:(value:any)=>void;reject:(error:Error)=>void;cancel:()=>void;token:string;operation:LocalMCPRequest['operation']}>()
   function assertApp(event:IpcMainInvokeEvent){
     const main=window()?.webContents,frame=event.senderFrame
     if(!main||event.sender!==main||!frame||frame.routingId!==main.mainFrame.routingId||frame.processId!==main.mainFrame.processId)throw new Error('Only the main app can control the local MCP server')
@@ -23,11 +23,13 @@ export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
     const id=randomUUID()
     return new Promise<any>((resolve,reject)=>{
       const cancel=()=>{pending.delete(id);if(!target.isDestroyed())target.send('local-mcp:request',{id,operation:'cancel',grant});reject(new Error('Local MCP request cancelled'))}
-      pending.set(id,{resolve,reject,cancel,token:grant.token});signal.addEventListener('abort',cancel,{once:true})
+      pending.set(id,{resolve,reject,cancel,token:grant.token,operation});signal.addEventListener('abort',cancel,{once:true})
       target.send('local-mcp:request',{id,operation,grant,...params,locked:suspended&&locked})
     }).finally(()=>{const item=pending.get(id);if(item)signal.removeEventListener('abort',item.cancel);pending.delete(id)})
   }
-  const registry=new LocalMCPRegistry({listTools:(grant,signal)=>invoke(grant,'list_tools',signal),callTool:(grant,name,args,callId,signal)=>invoke(grant,'call_tool',signal,{name,arguments:args,callId}),listResources:(grant,signal)=>invoke(grant,'list_resources',signal),readResource:(grant,uri,signal)=>invoke(grant,'read_resource',signal,{uri})},grant=>{if(owner&&!owner.isDestroyed())owner.send('local-mcp:request',{id:randomUUID(),operation:'revoke',grant});for(const item of pending.values())if(item.token===grant.token)item.cancel()})
+  const registry=new LocalMCPRegistry({listTools:(grant,signal)=>invoke(grant,'list_tools',signal),callTool:(grant,name,args,callId,signal)=>invoke(grant,'call_tool',signal,{name,arguments:args,callId}),listResources:(grant,signal)=>invoke(grant,'list_resources',signal),readResource:(grant,uri,signal)=>invoke(grant,'read_resource',signal,{uri}),
+    authorizeVeniceHTTP:(grant,metadata,signal)=>invoke(grant,'authorize_venice_http',signal,{name:'venice_raw',arguments:metadata}),
+  },grant=>{if(owner&&!owner.isDestroyed())owner.send('local-mcp:request',{id:randomUUID(),operation:'revoke',grant});for(const item of pending.values())if(item.token===grant.token)item.cancel()})
   const stop=async()=>{await registry.stopAll();releaseOwner();releaseOwner=()=>{};for(const item of pending.values())item.cancel();pending.clear();owner=undefined}
   ipcMain.handle('local-mcp:control',async(event,command:string,input:unknown)=>{
     assertApp(event)
@@ -73,7 +75,12 @@ export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
     assertApp(event);if(!owner)return;if(event.sender!==owner||typeof id!=='string')throw new Error('Untrusted local MCP reply')
     const item=pending.get(id);if(!item)return
     if(typeof value!=='object'||!value||Buffer.byteLength(JSON.stringify(value))>16*1024*1024){item.reject(new Error('Invalid local MCP response'));return}
-    if(value.error)item.reject(new Error(String(value.error).slice(0,2000)));else item.resolve(value.result)
+    if(value.error){item.reject(new Error(String(value.error).slice(0,2000)));return}
+    if(item.operation==='authorize_venice_http'){
+      if(typeof value.veniceCredential!=='string'||!value.veniceCredential||value.veniceCredential.length>4096){item.reject(new Error('Invalid Venice credential reply'));return}
+      item.resolve(value.veniceCredential);return
+    }
+    item.resolve(value.result)
   })
   app.on('before-quit',()=>{void stop()})
 }
