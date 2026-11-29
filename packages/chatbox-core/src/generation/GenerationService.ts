@@ -645,6 +645,7 @@ export class GenerationService<TContext> {
 
     const segmentTransitions = new GenerationSegmentTransitions(controller.signal)
     let processorState = createInitialState()
+    let veniceUsage: Message['usage']
     const infoParts: MessageContentParts = []
     const persistAbortedGenerationIfNeeded = async (): Promise<boolean> => {
       if (!controller.signal.aborted) return false
@@ -766,7 +767,6 @@ export class GenerationService<TContext> {
       }
 
       const chatOptions = { ...prepared.chatOptions }
-      let veniceUsage: Message['usage']
       if (settings.provider === 'venice') {
         if (options?.appendToMessage) {
           const prior = initialTargetMessage.usage

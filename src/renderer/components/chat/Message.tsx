@@ -488,7 +488,7 @@ const _Message: FC<Props> = (props) => {
       const cost = getVeniceCostDisplay(msg, settingsLanguage)
       if (cost) tips.push({
         label: cost.equivalent,
-        tooltip: t('Venice model requests for this reply, including reasoning. Charged {{usd}} and {{diem}} DIEM credits.', cost),
+        tooltip: t('Venice model requests for this reply, including reasoning. Charged {{usd}} and {{diem}} DIEM credits.', cost) as string,
       })
     }
     if (showWordCount && !msg.generating) {
