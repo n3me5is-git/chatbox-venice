@@ -5,10 +5,15 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VeniceStudio } from './VeniceStudio'
 import type { MediaRecord, MediaCatalogItem } from '@shared/providers/definitions/models/venice/media'
+const layout = vi.hoisted(() => ({ small: false }))
+vi.mock('@/hooks/useScreenChange', async importOriginal => ({
+  ...await importOriginal<typeof import('@/hooks/useScreenChange')>(),
+  useIsSmallScreen: () => layout.small,
+}))
 vi.mock('@/platform', () => ({ default: { exporter: { exportTextFile: vi.fn(), exportBlob: vi.fn() } } }))
 vi.mock('@/packages/video-file',()=>({videoFileDuration:vi.fn().mockResolvedValue(5.2)}))
 Object.defineProperty(window, 'matchMedia', { writable: true, value: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener:vi.fn(), removeListener:vi.fn() })) })
-beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); Element.prototype.scrollIntoView = vi.fn() })
+beforeEach(() => { layout.small = false; vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); Element.prototype.scrollIntoView = vi.fn() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const models: MediaCatalogItem[] = [
   { id: 'tts-kokoro', type: 'tts', model_spec: { name: 'Kokoro', voices: ['if_sara', 'im_nicola'], default_voice: 'if_sara', supported_formats: ['mp3', 'wav'], default_format: 'mp3' } },
@@ -22,7 +27,8 @@ function setup(records: MediaRecord[] = []) {
 function show(service: ReturnType<typeof setup>, options = { audioEnabled: true, videoEnabled: true, musicEnabled: true }) { return render(<MantineProvider><VeniceStudio initialKind={service.testKind} service={service} options={options} /></MantineProvider>) }
 async function loadModels() { fireEvent.click(screen.getByRole('button', { name: "Load models" })); await waitFor(() => expect((screen.getByLabelText("Model", { selector: 'input' }) as HTMLInputElement).value).toBe('Kokoro')) }
 describe('Venice Studio simulated user journeys', () => {
-  it('selects a public voice in Studio and forwards its ID to the queued model', async () => {
+  it.each([{ layoutName: 'desktop', small: false }, { layoutName: 'mobile', small: true }])('selects a public voice in the $layoutName Studio and forwards its ID to the queued model', async ({ small }) => {
+    layout.small = small
     const service = setup()
     const id = 'IRHApOXLvnW57QJPQH2P'
     service.catalog.mockResolvedValue([{ id: 'elevenlabs-tts-v4', type: 'music', model_spec: {

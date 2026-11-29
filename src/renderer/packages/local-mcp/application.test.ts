@@ -17,7 +17,10 @@ vi.mock('./backend',()=>{
 })
 vi.mock('./knowledge',()=>({applicationKnowledgeTools:async()=>({knowledge_document:tool({inputSchema:z.object({collectionId:z.number(),fileId:z.number()}).strict(),execute:async()=>({text:'Scoped knowledge source'})})})}))
 vi.mock('./conversation',()=>({applicationConversationTool:()=>tool({inputSchema:z.object({}),execute:async()=>({sent:true})})}))
-vi.mock('./studio',()=>({applicationStudioTool:()=>tool({inputSchema:z.object({action:z.enum(['catalog','describe','generate'])}),execute:async()=>({studio:true})})}))
+vi.mock('./studio',()=>({
+  applicationStudioTool:()=>tool({inputSchema:z.object({action:z.enum(['catalog','describe','generate'])}),execute:async()=>({studio:true})}),
+  applicationVoiceLibraryTool:()=>tool({inputSchema:z.object({action:z.enum(['search','preview'])}),execute:async()=>({voices:[]})}),
+}))
 vi.mock('./uploads',()=>({mcpUploadSchema:z.object({}),uploadMCPFile:vi.fn(),cleanupMCPUploads:state.cleanupUploads}))
 vi.mock('./resource-transfer',()=>({transferMCPResource:state.transfer}))
 vi.mock('@/packages/session-resources/files',()=>({sessionFiles:{}}))
@@ -61,11 +64,28 @@ it('router exposes only model/Studio/transfer tools, rejects a chat API and keep
   const g=grant('router');state.live=[g]
   const tools=await handleApplicationMCP({id:'list',operation:'list_tools',grant:g},new AbortController().signal) as any[]
   expect(tools.map(tool=>tool.name)).toContain('app_model');expect(tools.map(tool=>tool.name)).toContain('venice_studio')
+  expect(tools.map(tool=>tool.name)).toContain('venice_voice_library');expect(tools.map(tool=>tool.name)).not.toContain('venice_raw')
   for(const name of ['app_contexts','app_conversation','app_call','session_file','agent_spawn','web_search'])expect(tools.map(tool=>tool.name)).not.toContain(name)
   await expect(call(g,'app_contexts',{action:'list'})).rejects.toThrow('permissions')
   await expect(call(g,'app_model',{provider:'venice'})).rejects.toThrow('arguments')
   await call(g,'app_model',{provider:'venice',request_id:'paid'})
   expect(state.call).toHaveBeenCalledWith(expect.objectContaining({arguments:{provider:'venice'},grant:expect.objectContaining({sessionId:'created-1'})}),expect.any(AbortSignal))
+})
+it('keeps voice lookup and authorized raw inference outside temporary workspaces', async () => {
+  const g = grant('router')
+  g.application!.veniceRaw = true
+  const known = { method: 'GET', path: '/models', query: { type: 'video' } }
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [] }))
+  state.live = [g]
+  try {
+    await expect(call(g, 'venice_voice_library', { action: 'search' })).resolves.toEqual({ voices: [] })
+    await expect(call(g, 'venice_raw', known)).resolves.toMatchObject({ ok: true, json: { data: [] } })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(state.count).toBe(0)
+    g.application!.veniceRaw = false
+    await expect(call(g, 'venice_raw', known)).rejects.toThrow('permissions')
+    expect(fetch).toHaveBeenCalledOnce()
+  } finally { fetch.mockRestore() }
 })
 it('keeps the full granted tool schema stable across lock, unlock and background approval', async () => {
  const g = { ...grant('router'), keepWhileLocked: true }

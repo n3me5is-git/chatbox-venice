@@ -1,7 +1,6 @@
 import {applicationStudioTool, applicationVoiceLibraryTool} from './studio'
 import { callVeniceRaw, veniceRawDescription, veniceRawInput, veniceRawReview } from '@shared/providers/definitions/models/venice/raw-api'
 import { veniceConfiguration } from '@/packages/venice/service'
-import { requestExternalModelApproval } from './model-approval'
 import {uploadMCPFile,mcpUploadSchema,cleanupMCPUploads} from './uploads'
 import {validatedToolSchema} from '@shared/validated-tool-schema'
 import {applicationConversationTool} from './conversation'
@@ -278,6 +277,7 @@ function appTools(grant:LocalMCPGrant,signal:AbortSignal,locked=false):ToolSet{
         const run = async () => {
           if (input.method !== 'GET' && !app.automaticStudio) {
             if (locked) throw Error('Unlock Chatbox to approve direct Venice API requests')
+            const { requestExternalModelApproval } = await import('./model-approval')
             const approved = await requestExternalModelApproval(grant, { provider: 'venice', modelId: 'Venice raw API',
               messages: [{ role: 'user', content: detail }], maxOutputTokens: 0 }, signal)
             if (!approved) throw Error('Direct Venice API request was not approved')
