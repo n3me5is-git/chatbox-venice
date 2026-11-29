@@ -54,7 +54,7 @@ async function fixture(raw = true) {
 it('passes an upload and a 50 MiB video as bytes over HTTP, preserving status and URL parameters', async () => {
   const { base, authorize, open } = await fixture()
   const headers = { Authorization: 'Bearer ' + token }
-  const body = Buffer.alloc(8 * 1024 * 1024, 0x28)
+  const body = new Uint8Array(8 * 1024 * 1024).fill(0x28)
   const accepted = await fetch(base + '/video/queue?mode=raw&mode=repeat', { method: 'POST', headers: {
     ...headers, 'Content-Type': 'application/json', Cookie: 'never-forward=1',
   }, body })
@@ -68,9 +68,17 @@ it('passes an upload and a 50 MiB video as bytes over HTTP, preserving status an
   expect(video.headers.get('content-type')).toBe('video/mp4')
   const hash = createHash('sha256')
   let bytes = 0
-  for await (const chunk of video.body!) { bytes += chunk.length; hash.update(chunk) }
+  const reader = video.body!.getReader()
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.length
+      hash.update(value)
+    }
+  } finally { reader.releaseLock() }
   const expected = createHash('sha256')
-  const repeated = Buffer.alloc(1024 * 1024, 0x34)
+  const repeated = new Uint8Array(1024 * 1024).fill(0x34)
   for (let i = 0; i < 50; i++) expected.update(repeated)
   expect(bytes).toBe(veniceHttpMaxBytes)
   expect(hash.digest('hex')).toBe(expected.digest('hex'))
