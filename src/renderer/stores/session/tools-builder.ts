@@ -360,7 +360,7 @@ export async function buildToolsForSession(
     message.contentParts.some((part) => part.type === 'tool-call' && part.resultStorageKey)
   )
   const needFileToolSet =
-    (hasInlineFileOrLink || hasStoredToolResults || options.fileResourceKeys) && model.isSupportToolUse('read-file')
+    (hasInlineFileOrLink || hasStoredToolResults || !!options.fileResourceKeys?.length) && model.isSupportToolUse('read-file')
   const needSessionAttachmentRagToolSet = sessionAttachmentIds.length > 0 && model.isSupportToolUse('read-file')
   const mentionMessage=[...messages].reverse().find(message=>message.role==='user'),mentionIds=requester==='owner'&&mentionMessage?mentionedKnowledgeIds(getMessageText(mentionMessage)):[]
   const knowledgeIds=selectedKnowledgeCollections(knowledgeBase?.id,[...mentionIds,...options.sessionSettings?.knowledgeCollectionIds||[]])

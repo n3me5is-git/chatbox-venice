@@ -94,7 +94,7 @@ import { isErrorOnlyMessage, shouldRightAlignMessage } from './message-layout'
 import { getMessagePreviewText } from './message-navigation-utils'
 import { getMessageRoleClass } from './message-role-class'
 import { createCollapsedDisplayGroups, createMessageTimelineLayout } from './message-timeline'
-import { getMessageTokenDisplay } from './message-token-display'
+import { getMessageTokenDisplay, getVeniceCostDisplay } from './message-token-display'
 import { PictureGallery } from './PictureGallery'
 import { useProcessTimelineCollapse } from './useProcessTimelineCollapse'
 import { useReplyBelowAction } from './useReplyBelowAction'
@@ -201,6 +201,7 @@ const _Message: FC<Props> = (props) => {
   const showModelName = useSettingsStore((state) => state.showModelName)
   const showWordCount = useSettingsStore((state) => state.showWordCount)
   const showTokenUsed = useSettingsStore((state) => state.showTokenUsed)
+  const settingsLanguage = useSettingsStore((state) => state.language)
   const showFirstTokenLatency = useSettingsStore((state) => state.showFirstTokenLatency)
   const enableMarkdownRendering = useSettingsStore((state) => state.enableMarkdownRendering)
   const enableLaTeXRendering = useSettingsStore((state) => state.enableLaTeXRendering)
@@ -484,6 +485,11 @@ const _Message: FC<Props> = (props) => {
           })
         }
       }
+      const cost = getVeniceCostDisplay(msg, settingsLanguage)
+      if (cost) tips.push({
+        label: cost.equivalent,
+        tooltip: t('Venice model requests for this reply, including reasoning. Charged {{usd}} and {{diem}} DIEM credits.', cost),
+      })
     }
     if (showWordCount && !msg.generating) {
       const wc = msg.wordCount !== undefined ? msg.wordCount : countWord(getMessageText(msg))

@@ -66,6 +66,19 @@ describe('Venice direct API integration', () => {
     expect(namespace).toBeTruthy()
     expect(text).toContain(`[${namespace}-1]: <https://example.com>`)
   })
+  it('delivers the provider charge with each completed streamed step', async () => {
+    const frames = [
+      { id: 'r', model: 'chat', choices: [{ index: 0, delta: { content: 'answer' }, finish_reason: null }] },
+      { id: 'r', model: 'chat', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+      { id: 'r', model: 'chat', choices: [], usage: { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16, completion_tokens_details: { reasoning_tokens: 3 } }, cost: { usd: 0, diem: 0.000006 } },
+    ].map(frame => 'data: ' + JSON.stringify(frame)).join('\n\n') + '\n\ndata: [DONE]\n\n'
+    const api = vi.fn().mockResolvedValue(new Response(frames, { headers: { 'content-type': 'text/event-stream' } }))
+    const model = new Venice({ apiKey: 'test', apiHost: 'https://api.venice.ai/api/v1', model: { modelId: 'chat' } }, dependencies(api))
+    const onVeniceUsage = vi.fn()
+    for await (const _ of model.chatStream([{ role: 'user', content: 'hello' }], { onVeniceUsage })) { /* Drain the stream. */ }
+    expect(JSON.parse(api.mock.calls[0][0].body).stream_options).toMatchObject({ include_usage: true })
+    expect(onVeniceUsage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ inputTokens: 12, outputTokens: 4 }), { usd: 0, diem: 0.000006 })
+  })
   it('keeps false values for image moderation and sends each billable request once', async () => {
     const api = vi.fn().mockImplementation(async () => json({ images: ['cG5n'] }))
     const model = new Venice({ apiKey: 'test', apiHost: 'https://api.venice.ai/api/v1', model: { modelId: 'image' }, venice: { imageSafeMode: false, imageWebSearch: true, image: { seed: 0, steps: 8, format: 'webp', embed_exif_metadata: false } } }, dependencies(api))

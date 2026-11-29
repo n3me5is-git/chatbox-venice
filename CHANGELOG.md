@@ -1,5 +1,12 @@
 # Changelog — Chatbox Venice
 
+## 1.57.7
+
+- Show the USD-equivalent cost of Venice model calls in the reply footer, including reasoning and DIEM credits.
+- Keep dollar prices readable in Markdown while preserving math, links, and source review badges.
+- Keep the Work Mode submenu visible over the built-in browser and handle large SVG exports safely.
+- Expose file tools only when there are actual file resources or results to read.
+
 ## 1.57.6
 
 - Fix Venice Studio background removal and image upscaling, with previews of the selected source image.

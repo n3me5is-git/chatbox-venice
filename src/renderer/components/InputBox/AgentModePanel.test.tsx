@@ -379,6 +379,14 @@ describe('AgentModePanel submenu hover behavior', () => {
     vi.useRealTimers()
   })
 
+  test('keeps the desktop fly-out in front of the native browser view', () => {
+    renderPanel()
+    const skills = screen.getByRole('button', { name: 'Skills' })
+    expect(document.querySelector('[data-native-view-overlay]')).toBeNull()
+    fireEvent.mouseEnter(skills)
+    expect(document.querySelector('[data-native-view-overlay]')?.textContent).toContain('Skills')
+  })
+
   test('cancels a delayed submenu switch when the pointer leaves the target row', () => {
     renderPanel()
 

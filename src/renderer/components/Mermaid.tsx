@@ -159,6 +159,7 @@ export function MermaidSVGPreviewDangerous(props: {
 }
 
 export function SVGPreview(props: { xmlCode: string; className?: string; generating?: boolean }) {
+  const { t } = useTranslation()
   let { xmlCode, className, generating } = props
   const svgBase64 = useMemo(() => {
     if (!xmlCode.includes('</svg') && generating) {
@@ -214,11 +215,15 @@ export function SVGPreview(props: { xmlCode: string; className?: string; generat
           },
           appendTo: 'bar',
           onClick: async () => {
-            if (platform.type === 'mobile') {
-              const pngBase64 = await picUtils.svgToPngBase64(svgBase64)
-              platform.exporter.exportImageFile(`svg_${Math.random().toString(36).substring(7)}`, pngBase64)
-            } else {
-              platform.exporter.exportByUrl(`svg_${Math.random().toString(36).substring(7)}`, svgBase64)
+            const name = 'svg_' + Math.random().toString(36).substring(7)
+            try {
+              if (platform.type === 'mobile') {
+                await platform.exporter.exportImageFile(name, await picUtils.svgToPngBase64(svgBase64))
+              } else {
+                await platform.exporter.exportByUrl(name, svgBase64)
+              }
+            } catch (error) {
+              if ((error as Error)?.name !== 'AbortError') toastActions.add(t('Failed to export diagram'))
             }
           },
         },

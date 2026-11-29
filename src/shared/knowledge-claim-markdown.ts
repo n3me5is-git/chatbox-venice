@@ -1,18 +1,14 @@
 import type {KnowledgeClaim} from './knowledge-verification'
 import {unified} from 'unified'
 import remarkParse from 'remark-parse'
-/** Project UI offsets through a known display-only normalization. Marker removal
- * must reproduce the exact displayed Markdown; ambiguous transforms get no badges. */
-export function displayKnowledgeClaims(source:string,display:string,claims:readonly KnowledgeClaim[],offset:number,transform:(value:string)=>string){
- const hidden=claims.map(claim=>({...claim,start:-1,end:-1}));if(offset<0)return hidden
- if(source===display)return claims.map(claim=>({...claim,start:claim.start-offset,end:claim.end-offset}))
- let prefix='\uE000KB';while(source.includes(prefix)||display.includes(prefix))prefix+='K'
- const markers=new Map<string,number>(),edits=claims.map((claim,index)=>({at:claim.end-offset,index})).filter(row=>row.at>0&&row.at<=source.length).sort((a,b)=>b.at-a.at)
- let marked=source;for(const row of edits){const marker=prefix+row.index+'\uE001';markers.set(marker,row.index);marked=marked.slice(0,row.at)+marker+marked.slice(row.at)}
- const normalized=transform(marked),positions=new Map<number,number>();let clean='',cursor=0
- while(cursor<normalized.length){const at=normalized.indexOf(prefix,cursor);if(at<0){clean+=normalized.slice(cursor);break}clean+=normalized.slice(cursor,at);const end=normalized.indexOf('\uE001',at),marker=normalized.slice(at,end+1),index=markers.get(marker);if(end<0||index===undefined||positions.has(index))return hidden;positions.set(index,clean.length);cursor=end+1}
- if(clean!==display||positions.size!==markers.size)return hidden
- return hidden.map((claim,index)=>positions.has(index)?{...claim,end:positions.get(index)!}:claim)
+/** Project canonical claim offsets onto a single rendered Markdown segment. */
+export function displayKnowledgeClaims(claims: readonly KnowledgeClaim[], offset: number, length: number, project = (at: number) => at) {
+  return claims.map(claim => {
+    const start = claim.start - offset
+    const end = claim.end - offset
+    if (offset < 0 || end <= 0 || end > length) return { ...claim, start: -1, end: -1 }
+    return { ...claim, start: project(Math.max(0, start)), end: project(end) }
+  })
 }
 const textValue=(node:any):string=>typeof node.value==='string'?node.value:(node.children||[]).map(textValue).join('')
 /** UI-only annotations. Stored/signed Markdown and its answer hash are untouched. */

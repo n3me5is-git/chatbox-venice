@@ -32,6 +32,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Currency Markdown, source review offsets and SVG export bounds
+        run: pnpm exec vitest run src/renderer/packages/latex.test.ts src/renderer/components/Markdown.ssr.test.tsx src/shared/knowledge-claim-markdown.test.ts src/renderer/packages/pic_utils.test.ts
       - name: Temporary chat lifecycle and owned workspace cleanup
         run: pnpm exec vitest run src/renderer/packages/chat-retention src/renderer/components/session/ChatRetention.test.tsx src/main/sandbox/session-files.test.ts src/renderer/stores/session/crud.test.ts
       - name: MCP startup credentials, locked admission and chat sharing

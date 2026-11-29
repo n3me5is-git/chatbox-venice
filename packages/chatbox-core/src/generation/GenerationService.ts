@@ -81,6 +81,8 @@ import { createModelMessageTokenCounter, textTokenCounter } from './mid-run-comp
 import { estimateRequestOverheadTokens } from './request-overhead'
 import type { GenerationRuntimeStore } from './runtime-store'
 import { createInitialState, processStreamChunk } from './stream-chunk-processor'
+import { toMessageUsage } from '@shared/models/message-usage'
+import { addVeniceStep } from '@shared/venice-billing'
 
 const STREAM_PERSIST_INTERVAL_MS = 2_000
 
@@ -764,6 +766,17 @@ export class GenerationService<TContext> {
       }
 
       const chatOptions = { ...prepared.chatOptions }
+      let veniceUsage: Message['usage']
+      if (settings.provider === 'venice') {
+        if (options?.appendToMessage) {
+          const prior = initialTargetMessage.usage
+          veniceUsage = initialTargetMessage.aiProvider === 'venice' && initialTargetMessage.modelId === targetMessage.modelId
+            ? prior ?? {} : {}
+        }
+        chatOptions.onVeniceUsage = (step, charge) => {
+          veniceUsage = addVeniceStep(veniceUsage, toMessageUsage(step), charge)
+        }
+      }
       let segmentStartedAt = startedAt
       // When the current segment has produced no output yet, the steered user
       // belongs before it — anchored at the target's predecessor.
@@ -807,7 +820,7 @@ export class GenerationService<TContext> {
           contentParts: completedParts,
           status: [],
           finishReason,
-          usage: processorState.usage ?? targetMessage.usage,
+          usage: veniceUsage ?? processorState.usage ?? targetMessage.usage,
           generationDuration: host.now() - segmentStartedAt,
         }
         return segmentTransitions.run(
@@ -831,6 +844,7 @@ export class GenerationService<TContext> {
           () => {
             targetMessage = continuation
             processorState = createInitialState(tailParts)
+            veniceUsage = undefined
             infoParts.length = 0
             segmentStartedAt = host.now()
             firstTokenLatency = undefined
@@ -1114,7 +1128,7 @@ export class GenerationService<TContext> {
           contentParts: [...infoParts, ...processorState.contentParts],
           status: [],
           finishReason: 'tool-call-paused',
-          usage: processorState.usage,
+          usage: veniceUsage ?? processorState.usage,
         }
         await sessions.persistStreamingMessage(sessionId, targetMessage, { refreshCounting: true })
         this.dependencies.runtime.setPhase(sessionId, generationMessageId, 'paused', runtimeState)
@@ -1132,7 +1146,7 @@ export class GenerationService<TContext> {
         contentParts: [...infoParts, ...processorState.contentParts],
         status: [],
         finishReason: processorState.finishReason,
-        usage: processorState.usage,
+        usage: veniceUsage ?? processorState.usage,
         generationDuration: host.now() - segmentStartedAt,
       }
       if(publication){sessions.updateStreamingCache(sessionId,{...targetMessage,generating:true,status:[{type:'checking_sources'}]});targetMessage=await publication.finish(targetMessage);controller.signal.throwIfAborted()}
@@ -1154,7 +1168,7 @@ export class GenerationService<TContext> {
           ],
           status: [],
           finishReason: 'tool-call-paused',
-          usage: processorState.usage,
+          usage: veniceUsage ?? processorState.usage,
         }
         await sessions.persistStreamingMessage(sessionId, targetMessage, { refreshCounting: true })
         this.dependencies.runtime.setPhase(sessionId, generationMessageId, 'paused', runtimeState)

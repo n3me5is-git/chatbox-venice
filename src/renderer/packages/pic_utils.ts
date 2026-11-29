@@ -105,7 +105,8 @@ export function calculateSvgRasterSize(
   if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight) || sourceWidth <= 0 || sourceHeight <= 0) {
     throw new Error('SVG has invalid dimensions')
   }
-  const maxOutputDimension = options.maxOutputDimension ?? Number.POSITIVE_INFINITY
+  // Keep the canvas within the common mobile WebView area limit.
+  const maxOutputDimension = Math.min(options.maxOutputDimension ?? 4096, 4096)
   if (Number.isNaN(maxOutputDimension) || maxOutputDimension <= 0) {
     throw new Error('SVG raster limit must be positive')
   }
@@ -276,9 +277,12 @@ export async function svgToPngBase64(svgBase64: string, options: SvgRasterizeOpt
         reject(new Error('cannot get canvas context'))
         return
       }
-      ctx.drawImage(img, 0, 0, rasterSize.width, rasterSize.height)
       try {
+        ctx.drawImage(img, 0, 0, rasterSize.width, rasterSize.height)
         const pngBase64 = canvas.toDataURL('image/png', 1.0) // 使用最高质量设置
+        if (!pngBase64.startsWith('data:image/png;base64,') || pngBase64.length === 'data:image/png;base64,'.length) {
+          throw Error('Unable to rasterize SVG as PNG')
+        }
         resolve(pngBase64)
       } catch (error) {
         reject(error)

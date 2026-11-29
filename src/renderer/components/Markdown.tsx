@@ -160,10 +160,11 @@ function Markdown(props: {
 
   const review=useContext(KnowledgeReviewContext),fullAnswer=useContext(KnowledgeAnswerContext),reviewOffset=fullAnswer===children?0:fullAnswer.indexOf(children)===fullAnswer.lastIndexOf(children)?fullAnswer.indexOf(children):-1
   const fallbackId = useId()
-  const processedChildren = useMemo(
-    () => (enableLaTeXRendering ? latex.processLaTeX(children) : children),
+  const normalized = useMemo(
+    () => enableLaTeXRendering ? latex.normalizeLaTeX(children) : undefined,
     [children, enableLaTeXRendering]
   )
+  const processedChildren = normalized?.text ?? children
   const remarkPlugins = useMemo<RemarkPlugins>(
     () =>
       enableLaTeXRendering
@@ -171,7 +172,14 @@ function Markdown(props: {
         : [remarkGfm, remarkBreaks, [remarkAddCodeIndex, { generating }]],
     [enableLaTeXRendering, generating]
   )
-  const annotatedPlugins=useMemo<RemarkPlugins>(()=>review&&reviewOffset>=0?[...remarkPlugins,[remarkKnowledgeClaims,{claims:displayKnowledgeClaims(children,processedChildren,review.claims,reviewOffset,latex.processLaTeX),offset:0,source:processedChildren}]]:remarkPlugins,[remarkPlugins,review,reviewOffset,processedChildren,children])
+  const annotatedPlugins = useMemo<RemarkPlugins>(() => review && reviewOffset >= 0 ? [
+    ...remarkPlugins,
+    [remarkKnowledgeClaims, {
+      claims: displayKnowledgeClaims(review.claims, reviewOffset, children.length, normalized?.projectOffset),
+      offset: 0,
+      source: processedChildren,
+    }],
+  ] : remarkPlugins, [remarkPlugins, review, reviewOffset, processedChildren, children.length, normalized])
   const streamingSegments = useStreamingTextSegments(processedChildren, generating, uniqueId)
   const rehypePlugins = useMemo<RehypePlugins>(() => {
     const plugins: RehypePlugins = [rehypeKatex]

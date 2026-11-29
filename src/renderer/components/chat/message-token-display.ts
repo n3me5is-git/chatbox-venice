@@ -10,6 +10,16 @@ export interface MessageTokenDisplay {
   cachedInputTokens?: number
 }
 
+export function getVeniceCostDisplay(message: Message, locale?: string) {
+  const billing = message.usage?.veniceBilling
+  if (message.aiProvider !== 'venice' || !message.finishReason || !isSuccessfulAssistantReply(message) || !billing?.complete) return
+  const equivalent = billing.usd + billing.diem
+  if (!Number.isFinite(equivalent) || equivalent < 0) return
+  const format = new Intl.NumberFormat(locale, { currency: 'USD', style: 'currency', maximumFractionDigits: 10 })
+  return { equivalent: format.format(equivalent), usd: format.format(billing.usd),
+    diem: new Intl.NumberFormat(locale, { maximumFractionDigits: 10 }).format(billing.diem) }
+}
+
 export function getMessageTokenDisplay(message: Message): MessageTokenDisplay | null {
   if (!isSuccessfulAssistantReply(message)) return null
 
