@@ -30,7 +30,12 @@ export default function LocalMCPHost(){
       if(request.operation==='cancel'){requests.get(request.id)?.abort();return}
       const controller=new AbortController();requests.set(request.id,controller)
       const reply=(value:unknown)=>ipc.invoke('local-mcp:reply',request.id,redactLocalMCPResult(value,settingsStore.getState().getSettings()))
-      void import('@/packages/local-mcp/backend').then(module=>module.handleLocalMCP(request,controller.signal)).then(result=>{controller.signal.throwIfAborted();return reply({result})}).catch(error=>{
+      void import('@/packages/local-mcp/backend').then(module=>module.handleLocalMCP(request,controller.signal)).then(result=>{
+        controller.signal.throwIfAborted()
+        // Only the internal admission RPC hands credentials to the main process.
+        if(request.operation==='authorize_venice_http')return ipc.invoke('local-mcp:reply',request.id,{veniceCredential:result})
+        return reply({result})
+      }).catch(error=>{
         // Redact before truncating: cutting a secret in half would defeat exact-value removal.
         const message=redactLocalMCPResult(String(error?.message||error),settingsStore.getState().getSettings()) as string
         return reply({error:message.slice(0,2000)}).catch(()=>{})

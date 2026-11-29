@@ -1,9 +1,6 @@
 import { z } from 'zod'
 import { readMediaBytes } from './media'
-
-const base = 'https://api.venice.ai/api/v1'
-const credentialManagement = /^\/(?:api[_-]?keys|keys|x402|accounts?|users?|auth|admin)(?:\/|$)/i
-const keyInformation = new Set(['/api_keys/rate_limits', '/api_keys/rate_limit_logs'])
+import { veniceApiBase, veniceHttpMethods, veniceHttpReadOnly, veniceInferencePath } from '../../../../venice-http'
 const field = z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/)
 const file = z.object({
   field, name: z.string().regex(/^[\w .()\-]{1,160}$/),
@@ -11,7 +8,7 @@ const file = z.object({
   base64: z.string().max(2_800_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
 }).strict()
 export const veniceRawInput = z.object({
-  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+  method: z.enum(veniceHttpMethods),
   path: z.string().max(300).describe('Path relative to Venice API v1, such as /models. Supply query values separately.'),
   query: z.record(field, z.string().max(2000)).optional(),
   body: z.unknown().optional().describe('Use JSON or multipart, one at a time.'),
@@ -19,14 +16,13 @@ export const veniceRawInput = z.object({
   request_id: z.string().min(1).max(128).optional().describe('Stable ID required for writes through an app-wide MCP endpoint.'),
 }).strict()
 export type VeniceRawInput = z.infer<typeof veniceRawInput>
-export const veniceRawDescription = 'Make a direct authenticated request to the official Venice inference API. Use the Venice OpenAPI specification at https://docs.venice.ai/swagger.yaml for paths and payloads. Returns HTTP status, MIME type and JSON, text, or base64 binary. Requests may incur charges. This tool does not implement client-side E2EE, streaming, local file access or account credential management.'
+export const veniceRawDescription = 'Make a direct authenticated request to the official Venice inference API. Use the Venice OpenAPI specification at https://docs.venice.ai/swagger.yaml for paths and payloads. Returns HTTP status, MIME type and JSON, text, or base64 binary up to 6 MiB. Requests may incur charges. This inline tool does not implement client-side E2EE, streaming, local file access or account credential management.'
 
 export function veniceRawUrl(input: VeniceRawInput) {
-  if (!/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(input.path) ||
-    (credentialManagement.test(input.path) && !(input.method === 'GET' && keyInformation.has(input.path)))) {
+  if (!veniceInferencePath(input.method, input.path)) {
     throw Error('Use an inference API path relative to Venice v1')
   }
-  const url = new URL(base + input.path)
+  const url = new URL(veniceApiBase + input.path)
   for (const [name, value] of Object.entries(input.query ?? {})) url.searchParams.append(name, value)
   if (url.search.length > 16_000) throw Error('Venice raw query exceeds the size limit')
   return url
@@ -43,8 +39,8 @@ export function veniceRawReview(input: VeniceRawInput) {
 
 export async function callVeniceRaw(input: VeniceRawInput, apiKey: string, signal?: AbortSignal, request = fetch) {
   const url = veniceRawUrl(input)
-  if (input.body !== undefined && input.multipart || input.method === 'GET' && (input.body !== undefined || input.multipart)) {
-    throw Error('GET has no body. Select JSON or multipart for a write.')
+  if (input.body !== undefined && input.multipart || veniceHttpReadOnly(input.method) && (input.body !== undefined || input.multipart)) {
+    throw Error('GET and HEAD have no body. Select JSON or multipart for a write.')
   }
   const headers: Record<string, string> = { Authorization: 'Bearer ' + apiKey }
   let body: BodyInit | undefined

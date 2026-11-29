@@ -1,5 +1,9 @@
 # Changelog — Chatbox Venice
 
+## 1.57.5
+
+- Add a direct HTTP URL for opted-in Venice MCP endpoints, with streaming, 50 MiB binary transfers and support for larger base64 video requests.
+
 ## 1.57.4
 
 - Browse, preview, favorite and use public ElevenLabs voice IDs in Studio. Search and play public previews through the desktop MCP router.

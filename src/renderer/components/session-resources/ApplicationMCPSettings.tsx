@@ -2,7 +2,7 @@ import {ChatKnowledgeCollections} from '@/components/knowledge-base/ChatKnowledg
 import {Alert,Button,Checkbox,Group,NativeSelect,NumberInput,Stack,Text,TextInput} from '@mantine/core'
 import {useEffect,useState} from 'react'
 import {useTranslation} from 'react-i18next'
-import {LocalMCPClientTokenSchema,defaultLocalMCPPermissions,localMCPClientConfiguration,LocalMCPApplicationSchema,type LocalMCPGrant,type LocalMCPPermissions,type LocalMCPStart} from '@shared/local-mcp'
+import {LocalMCPClientTokenSchema,defaultLocalMCPPermissions,localMCPClientConfiguration,localMCPGrantAllows,localMCPVeniceHttpUrl,LocalMCPApplicationSchema,type LocalMCPGrant,type LocalMCPPermissions,type LocalMCPStart} from '@shared/local-mcp'
 import {forkT as ft} from '@/i18n/fork'
 import platform from '@/platform'
 import {settingsStore} from '@/stores/settingsStore'
@@ -68,6 +68,10 @@ export function ApplicationMCPSettings(){
     {endpoints.map(endpoint=><Stack key={endpoint.token} p="sm" style={{border:'1px solid var(--mantine-color-default-border)',borderRadius:8}}>
       <Text fw={500}>{endpoint.application?.name||ft('Shared chat')} · {endpoint.application?ft(endpoint.application.mode==='router'?'Models and Studio only':endpoint.application.mode==='shadow'?'Shadow workspaces only':'Authorized app access'):ft('Single chat')}</Text><Text size="sm" style={{overflowWrap:'anywhere'}}>{endpoint.url}</Text>
       <MCPAccessToken value={endpoint.accessToken??endpoint.token}/>
+      {localMCPGrantAllows(endpoint, 'venice_raw') && <Stack gap={2}>
+        <Text size="sm">{ft('Direct Venice API URL')}</Text>
+        <Text size="sm" style={{ overflowWrap: 'anywhere', userSelect: 'text' }}>{localMCPVeniceHttpUrl(endpoint)}</Text>
+      </Stack>}
       {profiles.some(profile=>profile.endpointId===endpoint.endpointId&&mcpProfileStartsAutomatically(profile))&&<Text size="xs">{ft('Starts automatically')}</Text>}
       {endpoint.keepWhileLocked&&<Text size="xs">{ft(endpoint.allowOperationsWhileLocked ? 'Granted operations available while locked' : 'Stays connected while locked')}</Text>}
       <Group><Button size="xs" variant="default" onClick={()=>void run(async()=>{await navigator.clipboard.writeText(JSON.stringify(localMCPClientConfiguration(endpoint),null,2));setNotice('Copied')})}>{ft('Copy MCP client configuration')}</Button>
@@ -93,7 +97,7 @@ export function ApplicationMCPSettings(){
       description={ft('Clients can send queries to Brave, Google or Exa through Venice. Search may incur charges.')}
       checked={veniceSearch} disabled={busy} onChange={event=>setVeniceSearch(event.currentTarget.checked)}/>}
     {canUseVenice && permissions.venice && privacy === 'auto' && <Checkbox label={ft('Expose direct Venice API requests')}
-      description={ft('Clients can call the Venice inference API directly over HTTPS. Automatic Studio approval also applies to raw writes.')}
+      description={ft('Clients can use the raw MCP tool or the local HTTP URL with curl. Automatic Studio approval also applies to raw writes.')}
       checked={veniceRaw} disabled={busy} onChange={event => setVeniceRaw(event.currentTarget.checked)} />}
     {mode!=='router'&&permissions.forwardMCP&&<Alert color="yellow">{ft('Forwarded MCP services keep their own permissions. Shadow cleanup cannot remove files or data they save outside Chatbox.')}</Alert>}
     {mode==='full'&&<Checkbox label={ft('Create, configure and permanently delete chats')} checked={manage} onChange={event=>setManage(event.currentTarget.checked)}/>}

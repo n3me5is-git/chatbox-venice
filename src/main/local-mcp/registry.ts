@@ -29,6 +29,9 @@ export class LocalMCPRegistry {
     await server.stop()
   }
   async stopShares(){await Promise.all(this.shares().map(share => this.stop('chat:'+share.sessionId)))}
-  async suspendForLock(){await Promise.all(this.list().filter(grant=>!grant.keepWhileLocked).map(grant=>this.stop(localMCPEndpointId(grant))))}
+  async suspendForLock(){
+    for (const server of this.servers.values()) server.cancelVeniceRequests()
+    await Promise.all(this.list().filter(grant=>!grant.keepWhileLocked).map(grant=>this.stop(localMCPEndpointId(grant))))
+  }
   async stopAll(){await Promise.all([...this.servers.keys()].map(id=>this.stop(id)))}
 }
