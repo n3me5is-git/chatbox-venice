@@ -27,7 +27,7 @@ export async function runImageReview({click,evaluate,wait,byText,byLabel,fill,cd
  assert.deepEqual(await evaluate('window.__imageToolRequest'),{path:'/api/v1/image/background-remove',scale:null,creativity:null,hasFile:true});assert.equal(await evaluate('window.__imageToolCalls'),1)
  await wait(()=>evaluate(`document.body.textContent.includes('Saved in the local media library')`),'Saved result missing');assert.equal(await evaluate('document.documentElement.scrollWidth<=window.innerWidth'),true)
  await writeFile(path.join(output,'image-tools-mobile.png'),Buffer.from((await cdp('Page.captureScreenshot',{captureBeyondViewport:true})).data,'base64'))
- await click(byLabel('Upscale image'))
+ await click(`[...document.querySelectorAll('label')].find(label=>label.textContent.trim()==='Upscale image')`)
  await wait(()=>evaluate(`!!(${byText('Confirm and upscale')})`),'Upscale flow did not open')
  await click(byText('Load image tool fixture'))
  await wait(()=>evaluate(`(${inputPreview})?.naturalWidth===512`),'Upscale source image is missing its preview')
