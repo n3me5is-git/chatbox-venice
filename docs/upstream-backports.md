@@ -31,6 +31,8 @@ The earlier streaming-formula change [`6b2b6b100d8c6cf72c0a8262f5a9bfeebb637e10`
 
 Each row records the proposed treatment. Ported items include only the behavior described in the assessment. An upstream change affecting security, stored data, provider behavior or the app's interaction model is set aside for a focused decision.
 
+Items marked Adapted or Partially adapted are carried by [fork PR #42](https://github.com/n3me5is-git/chatbox-venice/pull/42).
+
 | Upstream commit | Decision | Effect on the fork |
 | --- | --- | --- |
 | [`704d4af5f3c8f466b74d8f8fc277c82b9895b4e7`](https://github.com/chatboxai/chatbox/commit/704d4af5f3c8f466b74d8f8fc277c82b9895b4e7) · perf: bind the query vector in knowledge base vector search (#4042) | Proposed | The legacy desktop KB and attachment RAG use Mastra LibSQL. Binding the vector could lower SQL preparation costs there. Benchmark those paths separately from the fork’s encrypted collections. |

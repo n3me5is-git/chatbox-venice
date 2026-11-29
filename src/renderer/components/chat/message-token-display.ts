@@ -1,5 +1,5 @@
 import type { Message } from '@shared/types'
-import { isSuccessfulAssistantReply } from '@/stores/session'
+import { isSuccessfulAssistantReply } from '@/stores/session/message-success'
 
 function isPositiveTokenCount(value: number | undefined): value is number {
   return value !== undefined && Number.isFinite(value) && value > 0
