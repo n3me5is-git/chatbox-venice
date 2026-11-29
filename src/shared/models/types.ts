@@ -1,4 +1,4 @@
-import type { JSONValue, ModelMessage, PrepareStepFunction, TextStreamPart, ToolSet } from 'ai'
+import type { JSONValue, LanguageModelUsage, ModelMessage, PrepareStepFunction, TextStreamPart, ToolSet } from 'ai'
 import {
   type MessageContentParts,
   type MessageStatus,
@@ -10,6 +10,7 @@ import {
 } from 'src/shared/types'
 import { z } from 'zod'
 import type { ResponseSecurity } from '../response-security'
+import type { VeniceCharge } from '../venice-billing'
 
 export interface ModelInterface {
   name: string
@@ -85,6 +86,7 @@ export interface CallChatCompletionOptions<Tools extends ToolSet = ToolSet> {
   onTransportActivity?: () => void
   onStepFinish?: (step: { usage?: { outputTokens?: number }; finishReason?: string }) => void
   onSecurityVerification?: (evidence: ResponseSecurity) => void
+  onVeniceCharge?: (charge: VeniceCharge | undefined) => void
 }
 
 export interface ResultChange {
@@ -103,6 +105,9 @@ export type OnStatusChange = (status: MessageStatus | null) => void
 // New types for chatStream() API
 export interface ChatStreamOptions {
   onSecurityVerification?: (evidence: ResponseSecurity) => void
+  onModelStepFinish?: (step: { usage: LanguageModelUsage; finishReason?: string }) => void
+  onVeniceUsage?: (usage: LanguageModelUsage, charge: VeniceCharge | undefined) => void
+  onVeniceCharge?: (charge: VeniceCharge | undefined) => void
   sessionId?: string
   /** Whether Agent/Work Mode capabilities are active for this request. */
   agentMode?: boolean

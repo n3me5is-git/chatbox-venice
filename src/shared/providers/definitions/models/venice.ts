@@ -80,7 +80,7 @@ export function getVeniceParameters(settings: VeniceSettings = {}) {
 }
 
 // Add vendor options after SDK serialization, for both chat transports and tool calls.
-export function createVeniceFetch(fetch: typeof globalThis.fetch, settings?: VeniceSettings, extra?: ProviderModelInfo['extraBody'], model?: ProviderModelInfo, onVerified?: (evidence: ResponseSecurity) => void,onActivity?:()=>void): typeof globalThis.fetch {
+export function createVeniceFetch(fetch: typeof globalThis.fetch, settings?: VeniceSettings, extra?: ProviderModelInfo['extraBody'], model?: ProviderModelInfo, onVerified?: (evidence: ResponseSecurity) => void,onActivity?:()=>void, onCharge?: CallChatCompletionOptions['onVeniceCharge']): typeof globalThis.fetch {
   return async (url, init) => {
     assertVeniceEnabled(settings || {})
     const endpoint = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
@@ -96,6 +96,7 @@ export function createVeniceFetch(fetch: typeof globalThis.fetch, settings?: Ven
       const thinking = parsed.enable_thinking
       delete parsed.enable_thinking
       const body = mergeExtraBody({ ...parsed, ...(effort !== undefined ? { reasoning_effort: effort } : {}), venice_parameters: { ...getVeniceParameters(settings), ...(thinking !== undefined ? { disable_thinking: !thinking } : {}) } }, extra || {})
+      if (onCharge && body.stream === true) body.stream_options = { ...body.stream_options as object, include_usage: true }
       const privacy = effectiveTextPrivacy(settings, model?.vendorMetadata)
       const mode = privacy === 'standard' ? undefined : privacy
       if ((settings?.privacyFilter && settings.privacyFilter !== 'all' || mode) && body.model !== model?.modelId) throw new Error('Model overrides cannot bypass Venice privacy settings')
@@ -107,7 +108,7 @@ export function createVeniceFetch(fetch: typeof globalThis.fetch, settings?: Ven
         const receipt = response.headers.get('X-Chatbox-Secure-Receipt')
         if (receipt === 'payload-bound' || receipt === 'gateway-signature-only') onVerified?.({ mode, receipt, modelId: model?.modelId || String(body.model), tools: mode === 'e2ee' && Array.isArray(body.tools) && body.tools.length ? toolMode || 'none' : 'none', verifiedAt: Date.now(), responses: 1 })
       }
-      return withVeniceCitations(response)
+      return withVeniceCitations(response, onCharge)
     }
     return fetch(url, init)
   }
@@ -137,7 +138,7 @@ export default class Venice extends OpenAICompatible {
     this.options = resolved
   }
   protected override getRequestFetch(options?: CallChatCompletionOptions) {
-    return createVeniceFetch(this.options.customFetch || createFetchWithProxy(false, this.dependencies), this.options.venice, this.options.model.extraBody, this.options.model, options?.onSecurityVerification,options?.onTransportActivity)
+    return createVeniceFetch(this.options.customFetch || createFetchWithProxy(false, this.dependencies), this.options.venice, this.options.model.extraBody, this.options.model, options?.onSecurityVerification,options?.onTransportActivity,options?.onVeniceCharge)
   }
 
   public override async chat(messages: ModelMessage[], options: CallChatCompletionOptions) {
@@ -150,11 +151,17 @@ export default class Venice extends OpenAICompatible {
 
   public override async *chatStream<T extends ToolSet>(messages: ModelMessage[], options: ChatStreamOptions): AsyncGenerator<ModelStreamPart<T>> {
     let evidence: ResponseSecurity | undefined
+    const charges: Parameters<NonNullable<CallChatCompletionOptions['onVeniceCharge']>>[0][] = []
     const prepared = this.usesNativeWebSearch ? { messages } : await prepareVeniceSearch(messages, this.options.venice || {}, this.options.apiKey, this.options.apiHost, this.dependencies, this.isSupportToolUse(), options.signal)
     const nativeTools=Object.keys(prepared.tools||{})
     const originalStep=options.prepareStep
     const guard = guardSearchTools({ ...options.tools, ...prepared.tools }, options.sessionId)
     yield* super.chatStream<T>(prepared.messages, { ...options, tools: guard.tools, onSecurityVerification: current => { evidence = mergeResponseSecurity(evidence, current); options.onSecurityVerification?.(current) },
+      onVeniceCharge: options.onVeniceUsage ? charge => charges.push(charge) : undefined,
+      onModelStepFinish: step => {
+        options.onModelStepFinish?.(step)
+        options.onVeniceUsage?.(step.usage, charges.shift())
+      },
       maxSteps: options.maxSteps ?? (Object.keys(guard.tools).some(isSearchTool) ? options.agentMode?32:12 : this.options.venice?.textPrivacy==='e2ee'&&this.options.venice?.e2eeToolsEnabled ? 32 : undefined),
       prepareStep: async step => {
         const result = await originalStep?.(step)

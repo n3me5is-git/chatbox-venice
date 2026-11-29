@@ -48,6 +48,10 @@ describe('calculateSvgRasterSize', () => {
     })
   })
 
+  test('bounds default WebView rasterization while keeping the proportions', () => {
+    expect(calculateSvgRasterSize(19_200, 5_952)).toEqual({ width: 4096, height: 1269 })
+  })
+
   test('keeps aspect ratio when bounding a large SVG', () => {
     expect(calculateSvgRasterSize(10_000, 5_000, { maxOutputDimension: 1568 })).toEqual({
       width: 1568,

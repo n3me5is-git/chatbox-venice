@@ -8,6 +8,7 @@ import { relativeResourcePath } from '@shared/session-resources'
 import { LocalMermaid } from '@/components/session-resources/LocalMermaid'
 import platform from '@/platform'
 import { forkT as ft } from '@/i18n/fork'
+import { processLaTeX } from '@/packages/latex'
 import 'katex/dist/katex.min.css'
 import '@/components/session-resources/markdown-file.css'
 
@@ -20,5 +21,5 @@ export function SharedMarkdown({text,files=[],openFile}:{text:string;files?:Shar
     code:({className,children})=>className==='language-mermaid'?<LocalMermaid source={String(children).trim()}/>:<code className={className}>{children}</code>,
     pre:({children})=><pre style={{maxWidth:'100%',overflowX:'auto',padding:12}}>{children}</pre>,
     table:({children})=><div style={{overflowX:'auto',maxWidth:'100%'}}><table>{children}</table></div>,
-  }}>{text}</ReactMarkdown></div>
+  }}>{processLaTeX(text)}</ReactMarkdown></div>
 }

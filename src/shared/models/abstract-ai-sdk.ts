@@ -356,6 +356,7 @@ export default abstract class AbstractAISDKModel implements ModelInterface {
     const result = streamText({
       model,
       messages,
+      onStepFinish: step => options.onModelStepFinish?.(step),
       // Chatbox lets users author system prompts and preserves their position in chat history.
       allowSystemInMessages: true,
       stopWhen: [isStepCount(options.maxSteps || Number.MAX_SAFE_INTEGER), stopWhenPersistentToolCallPause<T>()],

@@ -1300,6 +1300,7 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
       {!isTouchLayout && page !== 'main' && (
         <Stack
           key={page}
+            data-native-view-overlay
           ref={subPanelRef}
           gap={0}
           py="xs"

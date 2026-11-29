@@ -17,6 +17,13 @@ vi.mock('./Artifact', () => ({
 import Markdown from './Markdown'
 
 describe('Markdown server rendering', () => {
+  it('renders prices as prose, including emphasis, next to genuine formulas', () => {
+    const html = ReactDOMServer.renderToStaticMarkup(
+      <Markdown>{'AA 57 a ~$1/task è *più economico* di Qwen ($3,27) e Sonnet ($2/$10). Formula $2x+1$.'}</Markdown>
+    )
+    expect(html).toContain('$1/task è <em>più economico</em> di Qwen ($3,27) e Sonnet ($2/$10).')
+    expect((html.match(/class="katex"/g) || [])).toHaveLength(1)
+  })
   it('attaches source-stable identities to actual rendered Markdown blocks', () => {
     const html = ReactDOMServer.renderToStaticMarkup(
       <Markdown uniqueId="message-0">{'First paragraph\n\nSecond paragraph'}</Markdown>

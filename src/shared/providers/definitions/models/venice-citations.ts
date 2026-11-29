@@ -1,4 +1,5 @@
 import { v4 as uuid } from 'uuid'
+import { veniceCharge, type VeniceCharge } from '../../../venice-billing'
 
 type Citation = { url: string; title?: string }
 
@@ -24,7 +25,7 @@ function linkReferences(text: string, namespace: string): string {
 
 // Standard Markdown references resolve even when Venice sends the citations
 // after the answer. Both inline links and sources survive local storage/export.
-export async function withVeniceCitations(response: Response): Promise<Response> {
+export async function withVeniceCitations(response: Response, onCharge?: (charge: VeniceCharge | undefined) => void): Promise<Response> {
   if (!response.ok || !response.body) return response
   const type = response.headers.get('content-type') || ''
   const namespace = 'venice-source-' + uuid()
@@ -32,6 +33,7 @@ export async function withVeniceCitations(response: Response): Promise<Response>
   headers.delete('content-length')
   if (type.includes('application/json')) {
     const data = await response.json()
+    onCharge?.(veniceCharge(data.cost))
     const footer = sourceFooter(data.venice_parameters?.web_search_citations, namespace)
     if (footer && typeof data.choices?.[0]?.message?.content === 'string') {
       data.choices[0].message.content = linkReferences(data.choices[0].message.content, namespace) + footer
@@ -43,6 +45,7 @@ export async function withVeniceCitations(response: Response): Promise<Response>
   let pendingReference = ''
   let citations: unknown
   let completed = false
+  let charge: VeniceCharge | undefined
   const decoder = new TextDecoder()
   const encoder = new TextEncoder()
   const transform = new TransformStream<Uint8Array, Uint8Array>({
@@ -54,6 +57,7 @@ export async function withVeniceCitations(response: Response): Promise<Response>
       for (let frame of frames) {
         const data = frame.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n')
         if (data === '[DONE]') {
+          if (!completed) onCharge?.(charge)
           const footer = pendingReference + sourceFooter(citations, namespace)
           pendingReference = ''
           completed = true
@@ -61,6 +65,7 @@ export async function withVeniceCitations(response: Response): Promise<Response>
         } else {
           try {
             const parsed = JSON.parse(data)
+            if (!completed && onCharge) charge = veniceCharge(parsed.cost) ?? charge
             citations = parsed.venice_parameters?.web_search_citations ?? citations
             const delta = parsed.choices?.find((choice: { index: number }) => choice.index === 0)?.delta
             if (typeof delta?.content === 'string') {
@@ -77,6 +82,13 @@ export async function withVeniceCitations(response: Response): Promise<Response>
     },
     flush(controller) {
       pending += decoder.decode()
+      if (!completed && onCharge) {
+        const tail = pending.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n')
+        if (tail && tail !== '[DONE]') {
+          try { charge = veniceCharge(JSON.parse(tail).cost) ?? charge } catch { /* Ignore an incomplete frame. */ }
+        }
+        onCharge(charge)
+      }
       if (pending) controller.enqueue(encoder.encode(pending + '\n\n'))
       if (!completed) {
         const footer = pendingReference + sourceFooter(citations, namespace)

@@ -381,6 +381,12 @@ const MessageUsageSchema = z.object({
   The number of cached input tokens.
      */
   cachedInputTokens: z.number().optional().catch(undefined),
+  /** Venice billing for the model requests in this message's generation segment. */
+  veniceBilling: z.object({
+    usd: z.number().finite().nonnegative(),
+    diem: z.number().finite().nonnegative(),
+    complete: z.boolean(),
+  }).optional().catch(undefined),
 })
 
 export const MessageSchema = z.object({

@@ -3388,6 +3388,26 @@ describe('knowledge answer publication boundary',()=>{
   })
 })
 
+it('stores the USD and DIEM charges across all Venice steps without counting reasoning twice', async () => {
+  const h = createHarness()
+  h.sessionSettings.provider = 'venice'
+  h.setChatStreamFactory((_messages, options) => (async function* () {
+    options.onVeniceUsage?.({ inputTokens: 10, outputTokens: 5, totalTokens: 15,
+      inputTokenDetails: { noCacheTokens: 10, cacheReadTokens: 0, cacheWriteTokens: undefined },
+      outputTokenDetails: { textTokens: 2, reasoningTokens: 3 } }, { usd: 0, diem: 0.00005 })
+    options.onVeniceUsage?.({ inputTokens: 20, outputTokens: 7, totalTokens: 27,
+      inputTokenDetails: { noCacheTokens: 10, cacheReadTokens: 10, cacheWriteTokens: undefined },
+      outputTokenDetails: { textTokens: 3, reasoningTokens: 4 } }, { usd: 0.0001, diem: 0 })
+    yield { type: 'text-delta', id: 'out', text: 'Answer' } as ModelStreamPart<ToolSet>
+    yield { type: 'finish', finishReason: 'stop' } as ModelStreamPart<ToolSet>
+  })())
+  await h.service.orchestrate('session-1', targetMessage())
+  expect(lastPersisted(h).usage).toMatchObject({
+    inputTokens: 30, outputTokens: 12, totalTokens: 42, reasoningTokens: 7, cachedInputTokens: 10,
+    veniceBilling: { usd: 0.0001, diem: 0.00005, complete: true },
+  })
+})
+
 describe('source review with tool pauses and steering',()=>{
  const enable=(h:ReturnType<typeof createHarness>,seen:string[])=>h.setPublication({create:async()=>createKnowledgePublication(async parts=>{const answer=knowledgeAnswerText(parts);seen.push(answer);const hash=await knowledgeAnswerHash(answer);return {answer,report:KnowledgeCheckReportSchema.parse({version:1,id:crypto.randomUUID(),draftHash:hash,answerHash:hash,created:1,status:'unverified',reason:'no_sources',revised:false,calls:0,coverage:0,claims:[],sources:[],omittedEvidence:0})}})})
  it('keeps the real HITL pause visible without publishing the preceding unchecked draft',async()=>{

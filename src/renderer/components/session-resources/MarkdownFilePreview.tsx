@@ -9,6 +9,7 @@ import { visit } from 'unist-util-visit'
 import { Alert,Button, Checkbox, Group,Stack, Text } from '@mantine/core'
 import { LocalMermaid } from './LocalMermaid'
 import { forkT as ft } from '@/i18n/fork'
+import { processLaTeX } from '@/packages/latex'
 import { relativeResourcePath } from '@shared/session-resources'
 import 'katex/dist/katex.min.css'
 import './markdown-file.css'
@@ -31,14 +32,15 @@ function LocalImage({src,alt,allowed,path,resolve}:{src?:string;alt?:string;allo
 export function MarkdownFilePreview({source,path,resolveImage,openFile,openExternal}:Props){
   const [external,setExternal]=useState(false)
   const article=useRef<HTMLElement|null>(null),task=useRef<AbortController>(),[exporting,setExporting]=useState(false),[exportError,setExportError]=useState('')
+  const markdown=useMemo(()=>processLaTeX(source),[source])
   useEffect(()=>{setExportError('');return()=>task.current?.abort()},[source,path])
   useEffect(()=>setExternal(false),[path])
   const headings=useMemo(()=>{
-    const tree=unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(source),items:{id:string;slug:string;title:string;level:number}[]=[],counts=new Map<string,number>()
+    const tree=unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(markdown),items:{id:string;slug:string;title:string;level:number}[]=[],counts=new Map<string,number>()
     const text=(node:any):string=>typeof node.value==='string'?node.value:(node.children??[]).map(text).join('')
     visit(tree,'heading',(node:any)=>{const title=text(node),base=title.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu,'').replace(/\s/g,'-'),count=counts.get(base)??0;counts.set(base,count+1);items.push({id:'section-'+node.position.start.line,slug:base+(count?'-'+count:''),title,level:node.depth})})
     return items
-  },[source])
+  },[markdown])
   const heading=(tag:'h1'|'h2'|'h3'|'h4'|'h5'|'h6')=>({node,...props}:any)=>createElement(tag,{...props,id:'section-'+node.position.start.line})
   const exportDocument=async(format:'html'|'pdf')=>{
     if(!article.current||exporting)return
@@ -58,7 +60,7 @@ export function MarkdownFilePreview({source,path,resolveImage,openFile,openExter
         code:({className,children})=>className==='language-mermaid'?<span style={{display:'block',maxWidth:'100%',overflow:'auto'}}><LocalMermaid source={String(children).trim()}/></span>:<code className={className}>{children}</code>,
         pre:({children})=><pre style={{maxWidth:'100%',overflow:'auto',padding:12,background:'var(--chatbox-background-secondary)'}}>{children}</pre>,
         table:({children})=><div style={{maxWidth:'100%',overflowX:'auto'}}><table>{children}</table></div>,
-      }}>{source}</ReactMarkdown>
+      }}>{markdown}</ReactMarkdown>
     </article>
   </Stack>
 }

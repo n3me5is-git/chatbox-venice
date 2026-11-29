@@ -254,5 +254,7 @@ export const catalogItalian={
  'Attach audio references when validating or generating.':'Allega i riferimenti audio in fase di convalida o generazione.',
  'Unknown media reference field.':'Campo di riferimento multimediale sconosciuto.',
  'This endpoint cannot read files from the chat.':'Questo endpoint non può leggere i file della chat.',
+ 'Venice model requests for this reply, including reasoning. Charged {{usd}} and {{diem}} DIEM credits.':'Richieste al modello Venice per questa risposta, ragionamento incluso. Addebitati {{usd}} e {{diem}} crediti DIEM.',
+ 'Failed to export diagram':'Impossibile esportare il diagramma.',
 } as const
 export const catalogEnglish=Object.fromEntries(Object.keys(catalogItalian).map(key=>[key,key])) as {[K in keyof typeof catalogItalian]:K}

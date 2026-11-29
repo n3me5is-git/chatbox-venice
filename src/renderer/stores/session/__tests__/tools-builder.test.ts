@@ -1905,6 +1905,20 @@ describe('buildToolsForSession — view_image gating', () => {
   })
 })
 
+test('does not offer file tools when there are no file resource keys', async () => {
+  buildFileToolsMock.mockClear()
+  const result = await buildToolsForSession(createMockModel(), {
+    webBrowsing: false,
+    agentMode: 'off',
+    globalSettings: { memoryEnabled: false, language: 'en' },
+    messages: [],
+    fileResourceKeys: [],
+  })
+  expect(result.tools.read_file).toBeUndefined()
+  expect(buildFileToolsMock).not.toHaveBeenCalled()
+  expect(result.instructions).not.toContain('file toolset')
+})
+
 test('registers file tools from branch history after prompt compaction', async () => {
   const result = await buildToolsForSession(createMockModel(), {
     webBrowsing: false,
