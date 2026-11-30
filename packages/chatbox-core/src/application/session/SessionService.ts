@@ -816,17 +816,23 @@ export class SessionService {
     await this.updateArchiveState(sessionId, true)
   }
 
+  private async isOrphanSidebarEntry(sessionId: string, current: SessionHeaderRead | null): Promise<boolean> {
+    if (current || !(await this.repository.meta.getById(sessionId))) return false
+    // A legacy record can be listed even when its payload cannot be decoded.
+    return !(await this.repository.getAllSessionIds()).includes(sessionId)
+  }
+
   async hasConfirmedOrphanSidebarEntry(sessionId: string): Promise<boolean> {
     await this.initialize()
-    return this.repository.projectLatestSession(sessionId, async (current) =>
-      current === null && Boolean(await this.repository.meta.getById(sessionId))
+    return this.repository.projectLatestSession(sessionId, (current) =>
+      this.isOrphanSidebarEntry(sessionId, current)
     )
   }
 
   async removeConfirmedOrphanSidebarEntry(sessionId: string): Promise<boolean> {
     await this.initialize()
     const removed = await this.repository.projectLatestSession(sessionId, async (current) => {
-      if (current || !(await this.repository.meta.getById(sessionId))) return false
+      if (!(await this.isOrphanSidebarEntry(sessionId, current))) return false
       await this.repository.meta.delete(sessionId)
       return true
     })
