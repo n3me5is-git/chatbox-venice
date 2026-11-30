@@ -12,6 +12,15 @@ import {agentsEnglish,agentsItalian} from './agents-resources'
 import {transferEnglish,transferItalian} from './transfer-resources'
 import { chatRetentionEnglish, chatRetentionItalian } from './chat-retention-resources'
 export const forkEnglish = {
+  "Annotate reply selection": "Annotate reply selection",
+  "Comment (optional)": "Comment (optional)",
+  "Add to prompt": "Add to prompt",
+  "{{n}} reply annotation": "{{n}} reply annotation",
+  "{{n}} reply annotations": "{{n}} reply annotations",
+  "Reply annotations": "Reply annotations",
+  "Annotation {{n}}": "Annotation {{n}}",
+  "Edit annotation {{n}}": "Edit annotation {{n}}",
+  "Remove annotation {{n}}": "Remove annotation {{n}}",
 "DeepSeek provider settings": "DeepSeek provider settings",
 "Open DeepSeek settings": "Open DeepSeek settings",
 "Configure the DeepSeek API key in provider settings.": "Configure the DeepSeek API key in provider settings.",
@@ -705,6 +714,15 @@ export const forkEnglish = {
   "This model does not declare native function calling. Choose encrypted text tools or another model.": "This model does not declare native function calling. Choose encrypted text tools or another model.",
 } as const
 export const forkTranslations: Record<string, Record<string,string>> = { 'it-IT': {
+  "Annotate reply selection": "Annota il testo selezionato",
+  "Comment (optional)": "Commento (facoltativo)",
+  "Add to prompt": "Aggiungi al prompt",
+  "{{n}} reply annotation": "{{n}} annotazione",
+  "{{n}} reply annotations": "{{n}} annotazioni",
+  "Reply annotations": "Annotazioni della risposta",
+  "Annotation {{n}}": "Annotazione {{n}}",
+  "Edit annotation {{n}}": "Modifica annotazione {{n}}",
+  "Remove annotation {{n}}": "Rimuovi annotazione {{n}}",
 "DeepSeek provider settings": "Impostazioni del provider DeepSeek",
 "Open DeepSeek settings": "Apri le impostazioni DeepSeek",
 "Configure the DeepSeek API key in provider settings.": "Configura la chiave API DeepSeek nelle impostazioni del provider.",

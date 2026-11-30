@@ -6,10 +6,13 @@ import type { ModelProvider } from '@shared/types'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { v4 as uuidv4 } from 'uuid'
 import { useStore } from 'zustand'
 import { JK_PAGE_NAMES } from '@/analytics/jk-events'
 import { rendererApplication } from '@/app/renderer-application'
 import MessageList, { type MessageListRef } from '@/components/chat/MessageList'
+import type { ReplyAnnotation } from '@/components/chat/reply-annotations'
+import { ReplyAnnotationSelection } from '@/components/chat/ReplyAnnotations'
 import { ChatboxWelcomeCard } from '@/components/common/ChatboxWelcomeCard'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import InputBox, { type InputBoxPayload } from '@/components/InputBox/InputBox'
@@ -96,6 +99,8 @@ function RouteComponent() {
     return () => { active = false }
   }, [currentSessionId, missing])
   const messageListRef = useRef<MessageListRef>(null)
+  const conversationRef = useRef<HTMLDivElement>(null)
+  const [annotations, setAnnotations] = useState<ReplyAnnotation[]>([])
   const [searchTarget] = useState(() => getSessionSearchTarget(currentSessionId))
   const initialOrigin = useMemo(
     () => (searchTarget ? { messageId: searchTarget.messageId } : ('tail' as const)),
@@ -307,7 +312,7 @@ function RouteComponent() {
 
   return currentSession ? (
     <div className="flex h-full">
-      <div className={`flex min-w-0 flex-1 flex-col h-full ${!isSmallScreen ? 'relative' : ''}`}>
+      <div ref={conversationRef} className={`flex min-w-0 flex-1 flex-col h-full ${!isSmallScreen ? 'relative' : ''}`}>
         <Header session={currentSession} />
         <MessageList
           ref={messageListRef}
@@ -316,6 +321,16 @@ function RouteComponent() {
           transcript={transcript}
           className={!isSmallScreen ? 'pt-[2px]' : undefined}
         />
+
+        {currentSession.type === 'chat' && (
+          <ReplyAnnotationSelection
+            scope={conversationRef}
+            onAdd={(selectedText, comment) => {
+              const item = { id: uuidv4(), selectedText, comment }
+              setAnnotations((current) => [...current, item])
+            }}
+          />
+        )}
 
         <Box className="relative">
           {shouldShowTemplateWelcomeCard && (
@@ -347,6 +362,8 @@ function RouteComponent() {
               onStopGenerating={onStopGenerating}
               stopGenerationStatus={stopGenerationStatus}
               onViewCompactionSummary={onViewCompactionSummary}
+              annotations={annotations}
+              onAnnotationsChange={setAnnotations}
             />
           </ErrorBoundary>
         </Box>
