@@ -36,6 +36,12 @@ describe('SessionService', () => {
     project.mockRejectedValueOnce(new Error('Archive is unavailable'))
     await expect(service.removeConfirmedOrphanSidebarEntry('s')).rejects.toThrow('Archive is unavailable')
     expect(remove).not.toHaveBeenCalled()
+    const listRecords = vi.spyOn(repository, 'getAllSessionIds')
+    listRecords.mockResolvedValueOnce(['s'])
+    await expect(service.hasConfirmedOrphanSidebarEntry('s')).resolves.toBe(false)
+    listRecords.mockResolvedValueOnce(['s'])
+    await expect(service.removeConfirmedOrphanSidebarEntry('s')).resolves.toBe(false)
+    expect(remove).not.toHaveBeenCalled()
     expect(await service.hasConfirmedOrphanSidebarEntry('s')).toBe(true)
 
     await repository.seedSession(session)
