@@ -880,11 +880,13 @@ describe('row transcript host', () => {
   test('reconciles branch resize scrolling before the next frame and yields to upward input', async () => {
     const view = render(<Host />)
     await waitFor(() => expect(h.firstReady).toBe(true))
-    const viewport = view.getByTestId('virtuoso')
     const controller = h.controller!
     vi.useFakeTimers()
     try {
-      await act(async () => { await controller.navigateBranch('tail', 1) })
+      await act(async () => {
+        await controller.navigateBranch('tail', 1)
+      })
+      const viewport = view.getByTestId('virtuoso')
       expect(controller.getSnapshot().operation?.kind).toBe('branch')
       expect(controller.getSnapshot().layout?.kind).toBe('tail')
 
