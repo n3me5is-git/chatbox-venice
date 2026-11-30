@@ -877,6 +877,30 @@ describe('row transcript host', () => {
     }
   })
 
+  test('reconciles branch resize scrolling before the next frame and yields to upward input', async () => {
+    const view = render(<Host />)
+    await waitFor(() => expect(h.firstReady).toBe(true))
+    const viewport = view.getByTestId('virtuoso')
+    const controller = h.controller!
+    vi.useFakeTimers()
+    try {
+      await act(async () => { await controller.navigateBranch('tail', 1) })
+      expect(controller.getSnapshot().operation?.kind).toBe('branch')
+      expect(controller.getSnapshot().layout?.kind).toBe('tail')
+
+      viewport.scrollTop = 100
+      fireEvent.scroll(viewport)
+      expect(viewport.scrollTop).toBe(400)
+
+      fireEvent.wheel(viewport, { deltaY: -120 })
+      expect(controller.getSnapshot().layout).toBeNull()
+      viewport.scrollTop = 280
+      fireEvent.scroll(viewport)
+      expect(viewport.scrollTop).toBe(280)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   test('keeps explicit Tail following after acknowledging a shorter window', async () => {
     h.measuredHeight = 8000
     const listRef = createRef<MessageListRef>()
