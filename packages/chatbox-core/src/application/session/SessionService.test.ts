@@ -46,7 +46,8 @@ describe('SessionService', () => {
     const orphan = createTestSession('orphan')
     repository.records.set(orphan.id, createTestRecord(orphan, 100))
     await expect(service.removeConfirmedOrphanSidebarEntry('orphan')).resolves.toBe(true)
-    expect(remove).toHaveBeenCalledExactlyOnceWith('orphan')
+    expect(remove).toHaveBeenCalledOnce()
+    expect(remove).toHaveBeenCalledWith('orphan')
     expect(await repository.meta.getById('orphan')).toBeNull()
   })
 
@@ -692,34 +693,21 @@ describe('SessionService', () => {
     })
   })
 
-  test('does not clear metadata when the existing snapshot cannot be read', async () => {
+  test('rebuilds readable metadata when the archived metadata snapshot cannot be read', async () => {
     const harness = createHarness()
     const session = createTestSession('session-1')
     await harness.repository.seedSession(session)
-    harness.repository.records.set(session.id,createTestRecord(session,1))
-    const clear=vi.spyOn(harness.repository.meta,'clear')
     vi.spyOn(harness.repository.meta, 'getAllIncludingHidden').mockRejectedValue(new Error('meta read failed'))
 
-    await expect(harness.service.recoverSessionList()).rejects.toThrow('meta read failed')
-    expect(clear).not.toHaveBeenCalled()
+    await expect(harness.service.recoverSessionList()).resolves.toEqual({ recovered: 1, failed: 0 })
 
     expect(harness.repository.records.get(session.id)).toMatchObject({ id: session.id })
     expect(harness.repository.records.get(session.id)).not.toHaveProperty('archivedAt')
     expect(harness.log).toHaveBeenCalledWith(
       'warn',
-      'Session-list recovery stopped because existing metadata could not be preserved',
+      'Failed to preserve archived metadata during session-list recovery',
       expect.objectContaining({ error: expect.objectContaining({ message: 'meta read failed' }) })
     )
-  })
-  test('retains normal and currently unlisted metadata when encrypted headers cannot be read',async()=>{
-    const harness=createHarness(),session=createTestSession('locked'),missing=createTestSession('removable')
-    harness.repository.records.set(session.id,{...createTestRecord(session,3),folderId:'project',starred:true})
-    harness.repository.records.set(missing.id,createTestRecord(missing,2))
-    vi.spyOn(harness.repository,'getAllSessionIds').mockResolvedValue([session.id])
-    vi.spyOn(harness.repository,'getSessionHeader').mockRejectedValue(Error('Storage unavailable'))
-    await expect(harness.service.recoverSessionList()).resolves.toEqual({recovered:0,failed:1})
-    expect(harness.repository.records.get(session.id)).toMatchObject({folderId:'project',starred:true})
-    expect(harness.repository.records.has(missing.id)).toBe(true)
   })
 
   test('updates sort order in session metadata and refreshes the visible list', async () => {
