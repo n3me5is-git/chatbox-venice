@@ -72,6 +72,17 @@ export const CompactionStatus = memo(function CompactionStatus({ sessionId, onVi
   // Retry is an explicit request to compress now. The automatic threshold check would
   // skip it once the message that triggered the failed compression is no longer pending.
   const handleRetry = useCallback(() => {
+    if (compactionState.retryTargetMessageId) {
+      const target = compactionState.retryTargetMessageId
+      void import('@/packages/context-management/compaction').then(async ({
+        requestTargetedCompaction,
+        explainTargetedCompactionSkip,
+      }) => {
+        const result = await requestTargetedCompaction(sessionId, target)
+        if (result.status === 'skipped') addToast(explainTargetedCompactionSkip(result.reason))
+      }).catch(() => addToast(t('Compression could not start')))
+      return
+    }
     void requestManualCompaction(sessionId, { force: true, prompt: compactionState.retryPrompt })
       .then((outcome) => {
         if (outcome === 'queue-full') {
@@ -83,7 +94,7 @@ export const CompactionStatus = memo(function CompactionStatus({ sessionId, onVi
         }
       })
       .catch(() => addToast(t('Compression could not start')))
-  }, [compactionState.retryPrompt, sessionId, t])
+  }, [compactionState.retryPrompt, compactionState.retryTargetMessageId, sessionId, t])
 
   const handleDismiss = useCallback(() => {
     setCompactionUIState(sessionId, {

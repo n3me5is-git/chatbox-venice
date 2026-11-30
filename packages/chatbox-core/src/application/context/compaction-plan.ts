@@ -1,6 +1,6 @@
 import type { SessionContextSource } from '../../ports/session-context-source'
 import type { Message } from '../../types'
-import { findLastCompactionBoundaryMessage } from './compaction-boundary'
+import { canUseCompactionBoundary, findLastCompactionBoundaryMessage } from './compaction-boundary'
 import type { CompactionCoverage, CompactionRequest, CompactionServiceResult } from './compaction-types'
 
 export interface CompactionPlan {
@@ -24,6 +24,30 @@ export async function createCompactionPlan(
       return { status: 'skipped', reason: 'stale_path' }
   }
   const context = await selectContext(source, request.kind === 'automatic' ? request.pendingMessage : undefined)
+  if (request.kind === 'targeted') {
+    const target = source.targetMessage
+    const activeLeaf = source.thread.activeLeafMessageId
+    if (
+      !target || target.id !== request.targetMessageId || !canUseCompactionBoundary(target) ||
+      source.revision === null || !activeLeaf || !source.conversationMessageIds?.includes(activeLeaf)
+    ) return { status: 'skipped', reason: 'stale_path' }
+
+    const targetIndex = context.findIndex((message) => message.id === target.id)
+    const alreadyCovered = source.compactionPoints.some((point) =>
+      source.conversationMessageIds?.includes(point.summaryMessageId) &&
+      !source.pathMessageIds.includes(point.summaryMessageId)
+    )
+    if (targetIndex < 0 || alreadyCovered) return { status: 'skipped', reason: 'stale_path' }
+    return {
+      status: 'ready',
+      plan: {
+        messages: context.slice(0, targetIndex + 1),
+        coverage: { kind: 'targeted', boundaryMessageId: target.id, sourceRevision: source.revision },
+        threadId: source.thread.threadId,
+        pathMessageIds: source.pathMessageIds,
+      },
+    }
+  }
   const boundary = findLastCompactionBoundaryMessage(context)
   if (!boundary) return { status: 'failed', failure: { code: 'no_messages', message: 'No messages to compact' } }
   const boundaryIndex = context.findIndex((message) => message.id === boundary.id)

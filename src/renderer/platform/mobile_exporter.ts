@@ -1,4 +1,5 @@
 import { binaryChunks } from './binary-chunks'
+import { throwIfAborted } from '@chatbox/core/utils/abort'
 import { Toast } from '@capacitor/toast'
 import i18n from '@/i18n'
 import { getLogger } from '@/lib/utils'
@@ -155,9 +156,9 @@ export default class MobileExporter implements Exporter {
         if (actualPath === undefined) actualPath = await this.writer.writeFirstBinaryChunk(filename, chunk)
         else await this.writer.appendBinaryChunk(filename, chunk, actualPath)
       }
-      signal?.throwIfAborted()
+      throwIfAborted(signal)
       if (actualPath === undefined) actualPath = await this.writer.writeFirstBinaryChunk(filename, new Uint8Array())
-      signal?.throwIfAborted()
+      throwIfAborted(signal)
       await this.writer.completeExport(filename, actualPath)
     } finally {
       if (actualPath !== undefined) await this.writer.cleanupPartialExport(filename, actualPath)

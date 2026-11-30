@@ -1,4 +1,5 @@
 import { binaryChunks, bytesToBase64 } from './binary-chunks'
+import { throwIfAborted } from '@chatbox/core/utils/abort'
 import { Directory, Encoding, Filesystem, type WriteFileOptions, type WriteFileResult } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import { Toast } from '@capacitor/toast'
@@ -441,7 +442,7 @@ export class AndroidFilterWriter extends FilterWriter {
         })
         tempUri = result.uri
       }
-      signal?.throwIfAborted()
+      throwIfAborted(signal)
       const saveResult = await AndroidDocumentSaver.saveFile({ sourceUri: tempUri, suggestedName: filename, mimeType })
       await this.handlePostWrite({ uri: saveResult.uri })
     } finally {

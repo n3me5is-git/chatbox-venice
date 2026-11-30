@@ -18,6 +18,8 @@ import { prepareMobileMCPTools } from '@/packages/mcp/mobile-tools'
 import { parseLinkTool, buildWebSearchTools } from '@/packages/model-calls/toolsets/web-search'
 import { PROVIDERS_WITH_PARSE_LINK } from '@/packages/web-search'
 import platform from '@/platform'
+import { forkT as ft } from '@/i18n/fork'
+import { prepareChatAttachmentOcr } from '@/stores/session/ocr-helper'
 import * as settingActions from '@/stores/settingActions'
 import { settingsStore } from '@/stores/settingsStore'
 import { CapacitorWorkspace } from './CapacitorWorkspace'
@@ -135,11 +137,32 @@ export async function prepareCapacitorWorkMode(
   const {tools,active}=common
   const prepared = await new BasicGenerationPreparation<ModelDependencies>({
     attachmentPolicy: { workspacePath: workspaceInputPath },
-    prepareTools: async () => ({
-      ...memory,
-      tools,
-      instructions: `${memory.instructions ?? ''}${WORK_INSTRUCTIONS}${common.instructions}${common.unavailable.length ? '\nSome enabled MCP services are unavailable. Do not claim to have used their tools.' : ''}`,
-    }),
+    prepareTools: async (_, messages) => {
+      const infoParts = [...(memory.infoParts ?? [])]
+      if ((request.globalSettings.ocrModel?.model || request.globalSettings.licenseKey) && await prepareChatAttachmentOcr({
+        messages,
+        model: request.model,
+        settings: request.settings,
+        globalSettings: request.globalSettings,
+        configs: request.config,
+        dependencies: request.modelContext,
+        sessionId: request.session.id,
+        signal: request.signal,
+      })) {
+        infoParts.push({
+          type: 'info',
+          text: ft('Current model {{modelName}} does not support image input, using OCR to process images', {
+            modelName: request.model.modelId,
+          }),
+        })
+      }
+      return {
+        ...memory,
+        infoParts,
+        tools,
+        instructions: `${memory.instructions ?? ''}${WORK_INSTRUCTIONS}${common.instructions}${common.unavailable.length ? '\nSome enabled MCP services are unavailable. Do not claim to have used their tools.' : ''}`,
+      }
+    },
   }).prepare(request)
   return {
     ...prepared,

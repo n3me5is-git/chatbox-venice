@@ -23,6 +23,7 @@ import { useProviders } from '@/hooks/useProviders'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { useSessionPresentation, useSessionTranscript } from '@/hooks/useSessionPresentation'
 import useVersion from '@/hooks/useVersion'
+import { forkT as ft } from '@/i18n/fork'
 import { defaultSessionsForCN, defaultSessionsForEN } from '@/packages/initial_data'
 import * as remote from '@/packages/remote'
 import { isUnavailableChat, useRetainedChat } from '@/packages/chat-retention/retention'
@@ -81,6 +82,19 @@ function RouteComponent() {
   useSessionStartupQueryFailure(currentSessionId, sessionLoadTarget, isError && !currentSession)
   const sessionLoadSettled = currentSession?.id === currentSessionId || (!isFetching && !isError)
   useSessionStartupGuard(currentSessionId, sessionLoadSettled, recovering)
+  const [orphanId, setOrphanId] = useState<string | null>(null)
+  const [removingOrphan, setRemovingOrphan] = useState(false)
+  const missing = !recovering && !currentSession && !isFetching && !isError
+  useEffect(() => {
+    setOrphanId(null)
+    if (!missing) return
+    let active = true
+    void rendererApplication.sessions.hasConfirmedOrphanSidebarEntry(currentSessionId).then(
+      (confirmed) => { if (active && confirmed) setOrphanId(currentSessionId) },
+      () => { /* This record could not be checked. */ }
+    )
+    return () => { active = false }
+  }, [currentSessionId, missing])
   const messageListRef = useRef<MessageListRef>(null)
   const [searchTarget] = useState(() => getSessionSearchTarget(currentSessionId))
   const initialOrigin = useMemo(
@@ -348,9 +362,27 @@ function RouteComponent() {
       <Page title="">
         <div className="flex flex-1 flex-col items-center justify-center min-h-[60vh]">
           <div className="text-2xl font-semibold text-gray-700 mb-4">{t('Conversation not found')}</div>
-          <Button variant="outline" onClick={goHome}>
-            {t('Back to HomePage')}
-          </Button>
+          <div className="flex flex-wrap justify-center gap-3 px-4">
+            <Button variant="outline" onClick={goHome}>
+              {t('Back to HomePage')}
+            </Button>
+            {missing && orphanId === currentSessionId && (
+              <Button variant="outline" loading={removingOrphan} onClick={async () => {
+                setRemovingOrphan(true)
+                try {
+                  if (await rendererApplication.sessions.removeConfirmedOrphanSidebarEntry(currentSessionId)) goHome()
+                  else setOrphanId(null)
+                } catch {
+                  setOrphanId(null)
+                  addToast(ft('The sidebar entry could not be removed.'))
+                } finally {
+                  setRemovingOrphan(false)
+                }
+              }}>
+                {ft('Remove from sidebar')}
+              </Button>
+            )}
+          </div>
         </div>
       </Page>
     )
