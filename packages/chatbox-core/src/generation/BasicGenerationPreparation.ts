@@ -1,6 +1,6 @@
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import type { AttachmentPolicy } from '@shared/context/attachments'
-import type { Message, MessageContentParts } from '@shared/types'
+import { type Message, type MessageContentParts, ModelProviderEnum } from '@shared/types'
 import type { MemoryToolContext } from '@shared/types/agent-persona'
 import { resolveReasoningReplayPolicy } from '@shared/utils/reasoning-control'
 import type { ToolSet } from 'ai'
@@ -93,8 +93,9 @@ export class BasicGenerationPreparation<TContext> implements GenerationPreparati
       request.model.reasoningReplaySource
     )
     // Anthropic signed replay also needs the Renderer harness's unsigned-resume
-    // handling, so this path replays only the Responses and Gemini protocols.
-    const portableReplay = replay.replayNamespaces.some((namespace) => namespace === 'openai' || namespace === 'google')
+    // handling. Ollama carries plain reasoning in its own chat adapter.
+    const portableReplay = request.settings.provider === ModelProviderEnum.Ollama ||
+      replay.replayNamespaces.some((namespace) => namespace === 'openai' || namespace === 'google')
     const preparedMessages = await prepareModelMessages({
       messages: promptMessages,
       model: request.model,

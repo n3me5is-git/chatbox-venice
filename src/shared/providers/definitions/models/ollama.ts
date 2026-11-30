@@ -1,4 +1,5 @@
 import OpenAICompatible, { type OpenAICompatibleSettings } from '../../../models/openai-compatible'
+import { createOllamaReasoningFetch } from '../../../models/utils/ollama-reasoning-fetch'
 import type { ModelDependencies } from '../../../types/adapters'
 import { normalizeOpenAIApiHostAndPath } from '../../../utils/llm_utils'
 
@@ -67,6 +68,11 @@ export default class Ollama extends OpenAICompatible {
       apiHost,
     }
   }
+
+  protected override getRequestFetch() {
+    return createOllamaReasoningFetch(super.getRequestFetch())
+  }
+
   public isSupportToolUse(): boolean {
     return helpers.isModelSupportToolUse(this.options.model.modelId) || super.isSupportToolUse()
   }

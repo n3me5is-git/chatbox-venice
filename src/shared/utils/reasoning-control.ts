@@ -463,8 +463,7 @@ export interface ReasoningReplayPolicy {
  * blocks that actually carry a signature go out — unsigned thoughts from other
  * providers are dropped rather than replayed as Gemini thought parts.
  *
- * DeepSeek thinking mode keeps its existing all-turns plain-text behavior (see
- * `shouldPreserveDeepSeekReasoning`).
+ * DeepSeek thinking and Ollama replay reasoning through their model adapters.
  */
 export function resolveReasoningReplayPolicy(
   provider: ModelProvider | undefined,
@@ -488,7 +487,7 @@ function resolveReasoningReplayRoute(
   if (model?.apiStyle === 'google') {
     return { preserveReasoning: 'all-turns', signedReasoningOnly: true, replayNamespaces: ['google'] }
   }
-  if (shouldPreserveDeepSeekReasoning(provider, model)) {
+  if (provider === ModelProviderEnum.Ollama || shouldPreserveDeepSeekReasoning(provider, model)) {
     return { preserveReasoning: 'all-turns', signedReasoningOnly: false, replayNamespaces: [] }
   }
   return { preserveReasoning: false, signedReasoningOnly: false, replayNamespaces: [] }

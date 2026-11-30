@@ -1,5 +1,5 @@
 import type { ModelInterface } from '@shared/models/types'
-import type { Message, Session } from '@shared/types'
+import { type Message, ModelProviderEnum, type Session } from '@shared/types'
 import { jsonSchema, tool } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import { createDefaultSettings } from '../domain/settings'
@@ -72,6 +72,39 @@ function createRequest(model = createModel()): GenerationPreparationRequest<Test
 }
 
 describe('BasicGenerationPreparation', () => {
+  it.each([
+    [ModelProviderEnum.Ollama, true],
+    [ModelProviderEnum.DeepSeek, false],
+    [ModelProviderEnum.OpenAI, false],
+  ] as const)('preserves plain reasoning on the portable Ollama route (%s)', async (provider, replayed) => {
+    const request = createRequest()
+    request.settings = { ...request.settings, provider }
+    request.messages.splice(2, 0, {
+      id: 'prior-tool-call',
+      role: 'assistant',
+      contentParts: [
+        { type: 'reasoning', text: 'I need to read the file' },
+        {
+          type: 'tool-call',
+          state: 'result',
+          toolCallId: 'call-1',
+          toolName: 'read_file',
+          args: { path: 'input.txt' },
+          result: 'File contents',
+        },
+      ],
+    })
+    request.targetMessageIndex = 3
+    const preparation = new BasicGenerationPreparation<TestContext>({
+      prepareTools: async () => ({ tools: { read_file: tool({ inputSchema: jsonSchema({ type: 'object' }) }) } }),
+    })
+
+    const prepared = await preparation.prepare(request)
+    const serialized = JSON.stringify(prepared.coreMessages)
+    expect(serialized).toContain('File contents')
+    expect(serialized.includes('I need to read the file')).toBe(replayed)
+  })
+
   it.each([false, true])('retains a resumed portable tool exchange only on explicit continuation (%s)', async resume => {
     const request = createRequest()
     request.messages[2].contentParts = [{ type: 'tool-call', state: 'result', toolCallId: 'search-1', toolName: 'web_search', args: { query: 'hello' }, result: { answer: 'Found the document' } }]
