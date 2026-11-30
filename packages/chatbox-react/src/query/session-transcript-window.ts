@@ -21,6 +21,8 @@ export function sessionTranscriptPageSize(platform: 'rn' | 'capacitor' | 'electr
 
 export interface SessionTranscriptViewportAnchor extends SessionTranscriptAnchor {
   blockId?: string
+  /** The live viewport was following its measured tail when this anchor was captured. */
+  atTail?: boolean
   /** The message's own origin relative to the viewport, captured with the identified point. */
   messageOffset?: number
   /** The identified block/text point (or message origin) relative to the viewport. */
@@ -1120,6 +1122,7 @@ export class SessionTranscriptWindowController {
         : hasPrefix
           ? end
           : page.anchor
+    const tail = captured?.atTail && !this.state.hasNewer && !page.newer && chain.at(-1)
     const requestId = ++this.sequence
     this.retryIntent = null
     this.pendingNavigation = null
@@ -1128,7 +1131,7 @@ export class SessionTranscriptWindowController {
     this.finishLayout(
       requestId,
       pages,
-      { kind: 'preserve', anchor },
+      tail ? { kind: 'tail', anchor: messageAnchor(tail) } : { kind: 'preserve', anchor },
       {
         requestId,
         kind: 'branch',

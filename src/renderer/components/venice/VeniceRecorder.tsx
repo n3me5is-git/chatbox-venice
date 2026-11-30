@@ -3,13 +3,13 @@ import { forkT as ft } from '@/i18n/fork'
 import { Alert, Button, Group, Stack, Text } from '@mantine/core'
 import { useEffect, useRef, useState } from 'react'
 import { recordingAsWave } from '@/packages/voice-file'
-export function VeniceRecorder({ onRecorded,compatibleFormats }: { onRecorded: (file: File) => void;compatibleFormats?:string[] }) {
+export function VeniceRecorder({ onRecorded,compatibleFormats,maxSeconds=180 }: { onRecorded: (file: File) => void;compatibleFormats?:string[];maxSeconds?:number }) {
   useTranslation()
   const [recording, setRecording] = useState(false); const [error, setError] = useState(''); const [elapsed, setElapsed] = useState(0)
   const [preparing,setPreparing]=useState(false);const preparation=useRef<AbortController|null>(null)
   const recorder = useRef<MediaRecorder | null>(null); const tracks = useRef<MediaStream | null>(null); const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false;preparation.current?.abort(); if (recorder.current?.state === 'recording') recorder.current.stop(); tracks.current?.getTracks().forEach(track => track.stop()) } }, [])
-  useEffect(() => { if (!recording) return; const timer = setInterval(() => setElapsed(seconds => { if (seconds >= 179) recorder.current?.stop(); return seconds + 1 }), 1000); return () => clearInterval(timer) }, [recording])
+  useEffect(() => { if (!recording) return; const timer = setInterval(() => setElapsed(seconds => { if (seconds >= maxSeconds-1 && recorder.current?.state === 'recording') recorder.current.stop(); return seconds + 1 }), 1000); return () => clearInterval(timer) }, [recording,maxSeconds])
   const start = async () => {
     setError('')
     try {
@@ -26,5 +26,5 @@ export function VeniceRecorder({ onRecorded,compatibleFormats }: { onRecorded: (
       current.start(1000); setElapsed(0); setRecording(true)
     } catch (e) { tracks.current?.getTracks().forEach(track => track.stop()); setRecording(false); setError(e && typeof e==='object' && 'name' in e && ['NotAllowedError','PermissionDeniedError'].includes(String(e.name)) ? ft('Microphone access was denied. Check the app or browser microphone permission and the device microphone privacy switch, then try again.') : e instanceof Error ? e.message : ft("Microphone unavailable")) }
   }
-  return <Stack gap="xs"><Group><Button loading={preparing} variant={recording ? 'filled' : 'default'} color={recording ? 'red' : undefined} onClick={() => recording ? recorder.current?.stop() : void start()}>{recording ? ft("Stop recording") : ft("Record from microphone")}</Button>{recording && <Text role="status">{elapsed}s / 180s</Text>}</Group><Text size="xs" c="dimmed">{ft('Record locally for up to 3 minutes. Nothing is uploaded until you confirm the selected action.')}</Text>{error && <Alert color="red">{ft(error)}</Alert>}</Stack>
+  return <Stack gap="xs"><Group><Button loading={preparing} variant={recording ? 'filled' : 'default'} color={recording ? 'red' : undefined} onClick={() => recording ? recorder.current?.stop() : void start()}>{recording ? ft("Stop recording") : ft("Record from microphone")}</Button>{recording && <Text role="status">{elapsed}s / {maxSeconds}s</Text>}</Group><Text size="xs" c="dimmed">{maxSeconds===180?ft('Record locally for up to 3 minutes. Nothing is uploaded until you confirm the selected action.'):ft('Record locally for up to {{seconds}} seconds. Nothing is uploaded until you confirm.',{seconds:maxSeconds})}</Text>{error && <Alert color="red">{ft(error)}</Alert>}</Stack>
 }

@@ -113,6 +113,11 @@ function testMemorySlot(slotId: 'embedding' | 'rerank', deps: ModelRigTestDeps):
 
 async function testParserSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
   const type = effectiveParserType(deps.settings, deps.isDesktopLike ? 'local' : 'chatbox-ai')
+  if (type === 'deepseek') {
+    return deps.settings.providers?.deepseek?.apiKey?.trim()
+      ? ok(0)
+      : fail('Configure the DeepSeek API key in provider settings.', 'Open DeepSeek settings')
+  }
   if (type === 'local') {
     return ok(0)
   }
@@ -140,6 +145,9 @@ async function testParserSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
 
 async function testSearchSlot(deps: ModelRigTestDeps): Promise<SlotTestResult> {
   const provider = searchProvider(deps.settings)
+  if (provider === 'deepseek' && !deps.settings.providers?.deepseek?.apiKey?.trim()) {
+    return fail('Configure the DeepSeek API key in provider settings.', 'Open DeepSeek settings')
+  }
   if (provider === 'build-in' && !deps.hasLicense) {
     return fail('Chatbox AI is not activated', 'Activate Chatbox AI, or pick another search provider.')
   }

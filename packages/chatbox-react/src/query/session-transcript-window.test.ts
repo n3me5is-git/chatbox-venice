@@ -212,6 +212,22 @@ describe('platform transcript page size', () => {
 })
 
 describe('transcript window', () => {
+  it('follows a newly created branch at the tail while retaining the existing viewport anchor on other branches', async () => {
+    const data = fixture([4])
+    const controller = new SessionTranscriptWindowController({
+      sessionId: 's',
+      pageSize: 20,
+      source: { readTranscriptWindow: data.read },
+      captureAnchor: () => ({ threadId: 'T1', messageId: 'T1-4', offset: -3, atTail: true }),
+    })
+    await controller.open()
+    acknowledge(controller)
+    expect(controller.applyCreatedBranch(createdBranch(data, 'T1-3'), true)).toBe(true)
+    expect(controller.getSnapshot().layout).toMatchObject({
+      kind: 'tail', anchor: { threadId: 'T1', messageId: 'T1-1000' },
+    })
+  })
+
   it('publishes the committed new branch once and keeps its layout operation through live and durable updates', async () => {
     const data = fixture([4])
     const anchor = { threadId: 'T1', messageId: 'T1-3', offset: -17 }

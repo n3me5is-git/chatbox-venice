@@ -31,6 +31,7 @@ export function getWebSearchConfigurationIssue(
     case 'searxng':
       return configuration.searxngBaseUrl?.trim() ? null : 'searxng-instance'
     case 'venice':
+    case 'deepseek':
     case 'bing':
       return null
   }

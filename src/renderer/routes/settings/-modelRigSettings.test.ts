@@ -105,7 +105,7 @@ describe('model rig slot settings', () => {
     expect(effectiveParserType(settings(), 'chatbox-ai')).toBe('chatbox-ai')
     expect(effectiveParserType(settings(), 'local')).toBe('local')
     expect(customParserTypes({ isDesktopLike: false, isMobile: false })).toEqual([])
-    expect(customParserTypes({ isDesktopLike: true, isMobile: false })).toEqual(['local', 'mineru'])
+    expect(customParserTypes({ isDesktopLike: true, isMobile: false })).toEqual(['local', 'mineru', 'deepseek'])
   })
 
   test('image preset follows a missing or Chatbox last-used picture model', () => {

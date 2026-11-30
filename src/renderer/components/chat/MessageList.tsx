@@ -253,9 +253,13 @@ const MessageList = forwardRef<
     return elements ? Array.from(elements).find((element) => element.dataset.transcriptMessage === id) : undefined
   }, [])
   const captureAnchor = useCallback((): SessionTranscriptViewportAnchor | null => {
+    const element = scroller.current
+    const atTail = element && follow.isFollowing() && !controller.getSnapshot().hasNewer &&
+      element.scrollHeight - element.clientHeight - element.scrollTop <= 4
+    const tail = atTail ? { atTail: true } : {}
     const block = contentAnchor.capture()
     const blockRow = block?.messageId ? live.current.rowsById.get(block.messageId) : undefined
-    if (block && blockRow) return { ...block, threadId: blockRow.threadId }
+    if (block && blockRow) return { ...block, ...tail, threadId: blockRow.threadId }
     const viewport = scroller.current?.getBoundingClientRect()
     const elements = container.current?.querySelectorAll<HTMLElement>('[data-transcript-message]')
     if (!viewport || !elements) return null
@@ -263,10 +267,10 @@ const MessageList = forwardRef<
       const bounds = element.getBoundingClientRect()
       if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) continue
       const row = live.current.rowsById.get(element.dataset.transcriptMessage ?? '')
-      if (row) return { threadId: row.threadId, messageId: row.messageId, offset: bounds.top - viewport.top }
+      if (row) return { ...tail, threadId: row.threadId, messageId: row.messageId, offset: bounds.top - viewport.top }
     }
     return null
-  }, [contentAnchor])
+  }, [contentAnchor, controller, follow])
   const navigate = useCallback(
     (origin: 'head' | 'tail' | { messageId: string }) => {
       if (origin !== 'tail') follow.pause()
@@ -834,7 +838,7 @@ const MessageList = forwardRef<
               data={items}
               firstItemIndex={0}
               computeItemKey={(_, item) => item.key}
-              followOutput={false}
+              followOutput={transcript.operation?.kind === 'branch' && transcript.layout?.kind === 'tail' ? 'auto' : false}
               skipAnimationFrameInResizeObserver
               initialTopMostItemIndex={0}
               components={transcriptListComponents}

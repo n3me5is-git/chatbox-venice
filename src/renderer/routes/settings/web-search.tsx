@@ -12,6 +12,7 @@ import { CheckedFieldRow } from '@/components/settings/CheckedFieldRow'
 import { VeniceWebSearchSettings } from '@/components/settings/VeniceWebSearchSettings'
 import { SettingRow, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
 import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
+import { navigateToSettings } from '@/modals/settings-navigation'
 import { PROVIDERS_WITH_PARSE_LINK } from '@/packages/web-search'
 import { BochaSearch } from '@/packages/web-search/bocha'
 import { WEB_SEARCH_PROVIDERS, type WebSearchProviderValue } from '@/packages/web-search/constants'
@@ -111,6 +112,18 @@ export function RouteComponent() {
           )}
         />
         {provider === 'venice' && <VeniceWebSearchSettings value={webSearch} onChange={updateWebSearch}/>}
+        {provider === 'deepseek' && (
+          <SettingRow
+            id="deepseek-search-key"
+            label={ft('DeepSeek provider settings')}
+            description={ft('Search queries and requested web addresses are sent to DeepSeek using the provider API key.')}
+            control={() => (
+              <UnstyledButton onClick={() => navigateToSettings('/provider/deepseek')}>
+                {ft('Open DeepSeek settings')}
+              </UnstyledButton>
+            )}
+          />
+        )}
         {provider === 'searxng' && (
           <CheckedFieldRow
             key="searxng"

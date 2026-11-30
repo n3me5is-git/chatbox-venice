@@ -143,6 +143,7 @@ const PARSER_OPTION_LABELS: Record<string, string> = {
   'chatbox-ai': 'Chatbox AI',
   local: 'Built-in parser',
   mineru: 'MinerU',
+  deepseek: 'DeepSeek OCR',
 }
 
 function isChatType(model: ProviderModelInfo) {
@@ -767,6 +768,7 @@ function sourceForSlot(
 ) {
   if(slotId==='ocr'&&(provider===LOCAL_OCR_PROVIDER||provider===PADDLE_OCR_PROVIDER))return 'Local service · This device'
   if(slotId==='asr'||slotId==='tts')return 'Speech requests use the explicitly selected global model. No automatic fallback is used.'
+  if(slotId==='parser'&&parser==='deepseek')return 'Sends supported attachments in standard chats to DeepSeek OCR using your provider API key.'
   if (slotId === 'parser')
     return parser === 'mineru'
       ? 'Remote service'
