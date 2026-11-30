@@ -14,7 +14,7 @@ const HEIGHT_CHANGE_TOLERANCE = 0.5
 // signal agree on what "at bottom" means. A tighter value would drift apart from Virtuoso on fractional
 // device pixel ratios, where `scrollHeight - clientHeight` (integers) and `scrollTop` (fractional) leave a
 // sub-pixel gap that never closes.
-const AT_BOTTOM_TOLERANCE = 4
+export const AT_BOTTOM_TOLERANCE = 4
 
 export function isLayoutClampedScroll(
   previousScrollTop: number | undefined,

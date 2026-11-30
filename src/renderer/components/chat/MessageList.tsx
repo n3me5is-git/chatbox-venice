@@ -63,7 +63,7 @@ import MessageNavigation, { ScrollToBottomButton } from './MessageNavigation'
 import { areMinimapAnchorsEqual, buildMessageMinimapAnchors } from './message-navigation-utils'
 import { buildTranscriptRenderItems } from './message-render-items'
 import SummaryMessage from './SummaryMessage'
-import { createSmoothFollowOutputController, isLayoutClampedScroll } from './smooth-follow-output'
+import { AT_BOTTOM_TOLERANCE, createSmoothFollowOutputController, isLayoutClampedScroll } from './smooth-follow-output'
 import { createTranscriptContentAnchor, shiftTranscriptContentAnchor } from './transcript-content-anchor'
 import { scrollToTranscriptItem, transcriptAnchorLayoutSettled } from './transcript-item-scroll'
 
@@ -254,8 +254,11 @@ const MessageList = forwardRef<
   }, [])
   const captureAnchor = useCallback((): SessionTranscriptViewportAnchor | null => {
     const element = scroller.current
-    const atTail = element && follow.isFollowing() && !controller.getSnapshot().hasNewer &&
-      element.scrollHeight - element.clientHeight - element.scrollTop <= 4
+    const atTail =
+      element &&
+      follow.isFollowing() &&
+      !controller.getSnapshot().hasNewer &&
+      element.scrollHeight - element.clientHeight - element.scrollTop <= AT_BOTTOM_TOLERANCE
     const tail = atTail ? { atTail: true } : {}
     const block = contentAnchor.capture()
     const blockRow = block?.messageId ? live.current.rowsById.get(block.messageId) : undefined
@@ -536,7 +539,20 @@ const MessageList = forwardRef<
     const delta = pointer ? element.scrollTop - pointer.scrollTop : 0
     if (pointer) pointer.scrollTop = element.scrollTop
     if (delta && controller.getSnapshot().layout) userInput(delta)
-    if (controller.getSnapshot().layout) {
+    const { layout, operation } = controller.getSnapshot()
+    const maxScrollTop = element.scrollHeight - element.clientHeight
+    // Virtuoso can compensate for the removed reply after clamping the viewport to the shorter list.
+    // Reconcile that scroll event before the next paint while the tail layout still owns the viewport.
+    if (
+      !pointer &&
+      operation?.kind === 'branch' &&
+      layout?.kind === 'tail' &&
+      maxScrollTop - element.scrollTop > AT_BOTTOM_TOLERANCE
+    ) {
+      element.scrollTop = maxScrollTop
+      reportedScrollTop.current = element.scrollTop
+    }
+    if (layout) {
       contentAnchor.onScroll()
       return
     }
@@ -545,8 +561,7 @@ const MessageList = forwardRef<
       userDirection.current = delta < 0 ? 'older' : 'newer'
       if (delta < 0) follow.pause()
     }
-    follow.handleScroll(element.scrollTop, Math.max(0, element.scrollHeight - element.clientHeight))
-    const maxScrollTop = element.scrollHeight - element.clientHeight
+    follow.handleScroll(element.scrollTop, Math.max(0, maxScrollTop))
     if (maxScrollTop - element.scrollTop >= 0) handleScrollTopThrottled(element.scrollTop, maxScrollTop)
     contentAnchor.onScroll()
     if (element.scrollTop < 160) loadAtEdge('older')
