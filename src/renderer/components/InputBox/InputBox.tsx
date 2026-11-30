@@ -1,3 +1,5 @@
+import { promptWithReplyAnnotations, type ReplyAnnotation } from '@/components/chat/reply-annotations'
+import { ReplyAnnotationSummary } from '@/components/chat/ReplyAnnotations'
 import { forkT as ft } from '@/i18n/fork'
 import { VeniceBalance } from '@/components/venice/VeniceBalance'
 import { ChatGPTAllowance } from '@/components/settings/provider/ChatGPTAllowance'
@@ -170,6 +172,8 @@ export type InputBoxRef = {
 }
 
 export type InputBoxProps = {
+  annotations?: readonly ReplyAnnotation[]
+  onAnnotationsChange?(update: (current: ReplyAnnotation[]) => ReplyAnnotation[]): void
   tokenEstimationEnabled?: boolean
   sessionId?: string
   sessionType?: SessionType
@@ -215,6 +219,8 @@ function getSessionAttachmentStageLabel(
   }
 }
 
+const NO_ANNOTATIONS: readonly ReplyAnnotation[] = []
+
 const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
   (
     {
@@ -232,6 +238,8 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       onStartNewThread,
       onClickSessionSettings,
       onViewCompactionSummary,
+      annotations = NO_ANNOTATIONS,
+      onAnnotationsChange,
     },
     ref
   ) => {
@@ -515,7 +523,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
 
     const flushPreConstructedMessage = useCallback(() => {
       clearTimeout(debouncedUpdateTimerRef.current)
-      const text = latestInputRef.current
+      const text = promptWithReplyAnnotations(latestInputRef.current, annotations)
       const constructedMessage = sessionHelpers.constructUserMessage(
         preConstructedMessage.draftMessageId,
         text,
@@ -535,6 +543,7 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
       preConstructedMessage.draftMessageId,
       pictureKeys,
       attachments,
+      annotations,
       preConstructedMessage.preprocessedFiles,
       setPreConstructedMessage,
     ])
@@ -590,8 +599,8 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
     )
 
     const disableSubmit = useMemo(
-      () => !(hasTextContent || attachments?.length || pictureKeys?.length),
-      [hasTextContent, attachments, pictureKeys]
+      () => !(hasTextContent || annotations.length || attachments?.length || pictureKeys?.length),
+      [hasTextContent, annotations.length, attachments, pictureKeys]
     )
     const currentQueueLength = useStore(messageQueueStore, (state) =>
       currentSessionId ? (state.queues[currentSessionId]?.length ?? 0) : 0
@@ -1029,9 +1038,10 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
         }
 
         // Build the message with the latest input text, bypassing debounce delay
+        const typedPrompt = latestInputRef.current
         const latestMessage = sessionHelpers.constructUserMessage(
           preConstructedMessage.draftMessageId,
-          latestInputRef.current,
+          promptWithReplyAnnotations(typedPrompt, annotations),
           pictureKeys,
           preprocessedFilesForSubmit,
           []
@@ -1053,7 +1063,9 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
           await capacitorWorkspace.preflight(sessionId || 'new', [outgoingMessage], currentBlobStorage)
         }
 
-        const messageTextForHistory = latestMessage.contentParts.find((p) => p.type === 'text')?.text || ''
+        const messageTextForHistory = annotations.length
+          ? typedPrompt
+          : latestMessage.contentParts.find((part) => part.type === 'text')?.text || ''
 
         const finalizeUserMessageDraft = () => {
           // clearDraft updates the child on its next render; clear the parent's
@@ -1061,6 +1073,10 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
           latestInputRef.current = ''
           setHasTextContent(false)
           messageInputFieldRef.current?.clearDraft()
+          if (annotations.length) {
+            const sentIds = new Set(annotations.map(({ id }) => id))
+            onAnnotationsChange?.((current) => current.filter(({ id }) => !sentIds.has(id)))
+          }
           draftMessageIdRef.current = undefined
           setPreConstructedMessage({
             draftMessageId: undefined,
@@ -1744,6 +1760,21 @@ const InputBox = forwardRef<InputBoxRef, InputBoxProps>(
                 <Button variant="subtle" color="chatbox-error" size="compact-xs" onClick={onStopGenerating}>
                   {t('Retry')}
                 </Button>
+              </Flex>
+            )}
+
+            {annotations.length > 0 && (
+              <Flex>
+                <ReplyAnnotationSummary
+                  annotations={annotations}
+                  disabled={isSubmitting}
+                  onEdit={(id, comment) =>
+                    onAnnotationsChange?.((current) =>
+                      current.map((item) => (item.id === id ? { ...item, comment } : item))
+                    )
+                  }
+                  onRemove={(id) => onAnnotationsChange?.((current) => current.filter((item) => item.id !== id))}
+                />
               </Flex>
             )}
 

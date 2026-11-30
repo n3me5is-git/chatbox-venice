@@ -945,6 +945,7 @@ const _Message: FC<Props> = (props) => {
                     <div
                       key={`text-${msg.id}-${index}`}
                       data-transcript-block={enableMarkdownRendering ? undefined : `${msg.id}-${index}`}
+                      data-reply-annotation={msg.role === 'assistant' && !msg.generating && !readOnly ? '' : undefined}
                     >
                       {index===displayGroups.findIndex(group=>group.type==='text')&&!(showWorkSummary&&processCollapsed)&&<KnowledgeReviewThinking message={msg} onCopyReasoningContent={onCopyReasoningContent}/>}
                       {enableMarkdownRendering ? (
