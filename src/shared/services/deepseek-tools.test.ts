@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DeepSeekTools, type DeepSeekToolTransport } from './deepseek-tools'
 
+function formFieldNames(body: FormData): string[] {
+  const fields: string[] = []
+  body.forEach((_value, key) => fields.push(key))
+  return fields
+}
+
 function fixture() {
   const request = vi.fn<DeepSeekToolTransport>()
   return { request, tools: new DeepSeekTools('fixture-key', request) }
@@ -47,7 +53,7 @@ describe('DeepSeek tools', () => {
     await expect(tools.extract(file)).resolves.toBe('Title\n\nSecond page')
     const input = request.mock.calls[0][0]
     expect(input.url).toBe('https://api.deepseek.com/v1/tools/ocr')
-    expect(Array.from((input.body as FormData).keys())).toEqual(['purpose', 'file'])
+    expect(formFieldNames(input.body as FormData)).toEqual(['purpose', 'file'])
     expect((input.body as FormData).get('purpose')).toBe('text_recognition')
     request.mockResolvedValueOnce(Response.json({ pages: [{ index: 0, text: 'Cut off', finish_reason: 'length' }] }))
     await expect(tools.extract(file)).rejects.toThrow('cut off')
@@ -60,7 +66,7 @@ describe('DeepSeek tools', () => {
     await expect(tools.transcribe(file)).resolves.toBe('Dettatura')
     const input = request.mock.calls[0][0]
     expect(input.url).toBe('https://api.deepseek.com/v1/tools/asr')
-    expect(Array.from((input.body as FormData).keys())).toEqual(['file'])
+    expect(formFieldNames(input.body as FormData)).toEqual(['file'])
     request.mockResolvedValueOnce(new Response('fixture-key private input', { status: 429 }))
     await expect(tools.transcribe(file)).rejects.toMatchObject({
       status: 429, message: 'DeepSeek request failed (HTTP {{status}}).',

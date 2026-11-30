@@ -206,7 +206,8 @@ const KnowledgeBaseDocuments: React.FC<KnowledgeBaseDocumentsProps> = ({ knowled
   // Get supported file types
   const getSupportedFileTypes = useCallback(() => {
     const effectiveParserType = knowledgeBase?.documentParser?.type || globalDocumentParserType || 'local'
-    const isLocalParser = effectiveParserType === 'local'
+    // DeepSeek OCR is an attachment parser. Knowledge base documents still use the local parser in that case.
+    const isLocalParser = effectiveParserType === 'local' || effectiveParserType === 'deepseek'
 
     const baseDocumentTypes = ['.pdf', '.docx', '.txt', '.md', '.rtf', '.pptx', '.xlsx', '.csv', '.epub']
     const extendedDocumentTypes = ['.doc', '.ppt', '.xls']
