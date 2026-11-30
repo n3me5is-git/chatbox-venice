@@ -261,7 +261,7 @@ const _Message: FC<Props> = (props) => {
 
   const generationLocked = isGenerationLocked(sessionLocks)
   const canCompactHere = props.sessionType !== 'picture' && !msg.isSummary && !msg.isForkMarker &&
-    !msg.generating && (msg.role === 'user' || msg.role === 'assistant')
+    !msg.generating && !msg.error && !msg.errorCode && (msg.role === 'user' || msg.role === 'assistant')
   const compactHere = useCallback(async () => {
     try {
       const { requestTargetedCompaction, explainTargetedCompactionSkip } = await import('@/packages/context-management/compaction')

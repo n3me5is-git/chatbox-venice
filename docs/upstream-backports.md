@@ -31,7 +31,7 @@ The earlier streaming-formula change [`6b2b6b100d8c6cf72c0a8262f5a9bfeebb637e10`
 
 Each row records the proposed treatment. Ported items include only the behavior described in the assessment. An upstream change affecting security, stored data, provider behavior or the app's interaction model is set aside for a focused decision.
 
-The first group of changes for this checkpoint is carried by [fork PR #42](https://github.com/n3me5is-git/chatbox-venice/pull/42). The attachment path, backup, OCR, orphan recovery and targeted compaction changes are tracked in the selective-backports branch for v1.57.8.
+The first group of changes for this checkpoint is carried by [fork PR #42](https://github.com/n3me5is-git/chatbox-venice/pull/42). The attachment path, backup, OCR, orphan recovery and targeted compaction changes are carried by [fork PR #43](https://github.com/n3me5is-git/chatbox-venice/pull/43).
 
 | Upstream commit | Decision | Effect on the fork |
 | --- | --- | --- |

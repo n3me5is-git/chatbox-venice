@@ -203,6 +203,24 @@ describe('CompactionService', () => {
     expect(harness.session.messageForksHash?.pivot.lists[0].messages.map((entry) => entry.id)).toEqual([alternate.id])
   })
 
+  test('preserves both answer paths when compacting the user message they share', async () => {
+    const alternate = message('alternate', 'assistant')
+    const harness = createHarness({
+      messages: [message('pivot', 'user'), message('answer', 'assistant')],
+      messageForksHash: {
+        pivot: {
+          position: 1,
+          createdAt: 1,
+          lists: [{ id: 'other', messages: [alternate] }, { id: 'visible', messages: [] }],
+        },
+      },
+    })
+    await expect(harness.service.run('session-1', { kind: 'targeted', targetMessageId: 'pivot' }))
+      .resolves.toMatchObject({ status: 'compacted' })
+    expect(harness.session.messages.map((entry) => entry.id)).toEqual(['pivot', 'summary-message', 'answer'])
+    expect(harness.session.messageForksHash?.pivot.lists[0].messages.map((entry) => entry.id)).toEqual([alternate.id])
+  })
+
   test('rejects a retained round outside the target before generating or persisting a summary', async () => {
     const harness = createHarness()
     const result = await harness.service.run('session-1', {
