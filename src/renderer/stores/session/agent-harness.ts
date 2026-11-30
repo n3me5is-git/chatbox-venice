@@ -4,9 +4,7 @@ import { buildAgentPersonaPrompt, buildMemoriesSection } from '@shared/agent-per
 import { buildContext, flattenToolCallPartsToText, selectMessagesBeforeTarget } from '@shared/context'
 import type { AttachmentPolicy } from '@shared/context/attachments'
 import type { AttachmentResolver } from '@shared/context/types'
-import { ChatboxAIAPIError, OCRError } from '@shared/models/errors'
 import type { ChatStreamOptions, ModelInterface } from '@shared/models/types'
-import { extractStreamErrorMessage } from '@shared/models/utils/stream-error-message'
 import { toSandboxSeedAttachment } from '@shared/sandbox/attachment-path'
 import type { SandboxProvider } from '@shared/sandbox-provider'
 import { supportsToolResultImages } from '@shared/tools/view-image'
@@ -56,9 +54,7 @@ import { getCopilotMemorySelection } from '@/stores/copilotStore'
 import { SESSION_ATTACHMENT_RAG_LOG_PREFIX } from '../../../shared/session-attachment-rag/logging'
 import { createAttachmentResolver } from './attachment-resolver'
 import { applyLegacyToolFallback } from './legacy-tool-fallback'
-import { getOCRModel, ocrImagesInMessages } from './ocr-helper'
-import { veniceSessionTextPrivacy } from '@chatbox/core/domain/settings/venice-privacy'
-import { forkT as ft } from '@/i18n/fork'
+import { prepareChatAttachmentOcr } from './ocr-helper'
 import { resolveSessionPromptContextSnapshot } from './prompt-context-snapshot'
 import { buildToolsForSession } from './tools-builder'
 
@@ -289,22 +285,9 @@ export async function prepareAgentGenerationHarness(
 
   const infoParts: MessageContentParts = []
 
-  if (
-    !model.isSupportVision() &&
-    promptMsgs.some((message) => message.contentParts.some((part) => part.type === 'image' && !part.ocrResult))
-  ) {
-    if (veniceSessionTextPrivacy(settings, globalSettings) === 'e2ee') {
-      throw new Error(ft('E2EE does not support image, audio, video or file attachments'))
-    }
-    const ocrResult = getOCRModel(globalSettings, configs, dependencies)
-    if (!ocrResult) {
-      throw ChatboxAIAPIError.fromCodeName('model_not_support_image_2', 'model_not_support_image_2')
-    }
-    try {
-      await ocrImagesInMessages(promptMsgs, ocrResult.model, session.id, signal)
-    } catch (err) {
-      throw new OCRError(ocrResult.providerName, err instanceof Error ? err : new Error(extractStreamErrorMessage(err)))
-    }
+  if (await prepareChatAttachmentOcr({
+    messages: promptMsgs, model, settings, globalSettings, configs, dependencies, sessionId: session.id, signal,
+  })) {
     infoParts.push({
       type: 'info',
       text: t('Current model {{modelName}} does not support image input, using OCR to process images', {

@@ -663,6 +663,7 @@ describe('buildContext', () => {
       expect(text).toContain('<FILE_NAME>budget.xlsx</FILE_NAME>')
       expect(text).toContain('<SANDBOX_MODE>true</SANDBOX_MODE>')
       const budgetPath = sandboxAttachmentRelPath('budget.xlsx', 'file-key-raw')
+      expect(text).not.toContain('<FILE_KEY>')
       expect(text).toContain(`<SANDBOX_PATH>${budgetPath}</SANDBOX_PATH>`)
       expect(text).toContain(`<PARSED_SANDBOX_PATH>${sandboxAttachmentParsedRelPath(budgetPath)}</PARSED_SANDBOX_PATH>`)
       expect(text).toContain('process the original binary at SANDBOX_PATH with a script')

@@ -30,6 +30,23 @@ describe('ocrImagesInMessages', () => {
     expect(chatMock).toHaveBeenCalledWith(expect.any(Array), { sessionId: 'session-1', maxSteps:1, tools:{} })
     expect(messages[0].contentParts[0]).toMatchObject({ type: 'image', ocrResult: 'OCR result' })
   })
+
+  it('reuses saved OCR only for the same bytes and extraction recipe', async () => {
+    const chat = vi.fn().mockResolvedValue({ contentParts: [{ type: 'text', text: 'OCR result' }] })
+    const model = { chat } as unknown as ModelInterface
+    const save = vi.fn()
+    const original: Message = { id: 'u', role: 'user', contentParts: [{ type: 'image', storageKey: 'image-1' }] }
+    const cache = { recipe: 'model-and-settings', save }
+    await ocrImagesInMessages([original], model, 's', undefined, cache)
+    const reloaded: Message = { ...original, contentParts: [save.mock.calls[0][1]] }
+    await ocrImagesInMessages([reloaded], model, 's', undefined, cache)
+    expect(chat).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledTimes(1)
+    getImageMock.mockResolvedValue('data:image/png;base64,Y2hhbmdlZA==')
+    await ocrImagesInMessages([reloaded], model, 's', undefined, cache)
+    await ocrImagesInMessages([reloaded], model, 's', undefined, { ...cache, recipe: 'new-extraction-settings' })
+    expect(chat).toHaveBeenCalledTimes(3)
+  })
   it('forwards cancellation and does not publish text after an aborted OCR request',async()=>{
     const controller=new AbortController(),chat=vi.fn(async()=>{controller.abort();return {contentParts:[{type:'text',text:'late'}]}}),model={chat} as unknown as ModelInterface,messages:Message[]=[{id:'user',role:'user',contentParts:[{type:'image',storageKey:'image-1'}]}]
     await expect(ocrImagesInMessages(messages,model,'session',controller.signal)).rejects.toMatchObject({name:'AbortError'})

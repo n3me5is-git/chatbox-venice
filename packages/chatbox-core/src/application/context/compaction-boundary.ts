@@ -1,6 +1,11 @@
 import { isContextEligibleMessage } from '@shared/context/message-eligibility'
 import type { Message } from '../../types'
 
+export function canUseCompactionBoundary(message: Message): boolean {
+  return isContextEligibleMessage(message) && !message.isSummary &&
+    (message.role === 'user' || message.role === 'assistant')
+}
+
 /**
  * Find the last non-summary message that survives context eligibility filters.
  * Keep this predicate aligned with shared context building. System messages are

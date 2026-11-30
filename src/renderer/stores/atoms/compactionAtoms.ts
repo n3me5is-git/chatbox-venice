@@ -9,6 +9,7 @@ export interface CompactionUIState {
   summaryMessageId: string | null
   /** Custom summary prompt of the failed request, reused when the user retries it. */
   retryPrompt?: string
+  retryTargetMessageId?: string
 }
 
 const defaultCompactionUIState: CompactionUIState = {

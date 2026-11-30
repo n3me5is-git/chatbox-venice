@@ -816,6 +816,27 @@ export class SessionService {
     await this.updateArchiveState(sessionId, true)
   }
 
+  async hasConfirmedOrphanSidebarEntry(sessionId: string): Promise<boolean> {
+    await this.initialize()
+    return this.repository.projectLatestSession(sessionId, async (current) =>
+      current === null && Boolean(await this.repository.meta.getById(sessionId))
+    )
+  }
+
+  async removeConfirmedOrphanSidebarEntry(sessionId: string): Promise<boolean> {
+    await this.initialize()
+    const removed = await this.repository.projectLatestSession(sessionId, async (current) => {
+      if (current || !(await this.repository.meta.getById(sessionId))) return false
+      await this.repository.meta.delete(sessionId)
+      return true
+    })
+    if (removed) {
+      this.archiveStateRevision++
+      await this.publishListReset({ visible: true, archived: true })
+    }
+    return removed
+  }
+
   /**
    * Archives a session through its list metadata without reading the full record.
    * This recovery path keeps unreadable conversation data intact for later repair or export.

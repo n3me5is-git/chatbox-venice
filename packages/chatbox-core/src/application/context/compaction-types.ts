@@ -11,6 +11,7 @@ export interface GenerationCompactionRequest {
 export type CompactionRequest =
   | { kind: 'automatic'; pendingMessage?: Message }
   | { kind: 'manual' }
+  | { kind: 'targeted'; targetMessageId: string }
   | GenerationCompactionRequest
 
 export interface CompactionRunOptions {
@@ -23,6 +24,7 @@ export interface CompactionRunOptions {
 
 export type CompactionCoverage =
   | { kind: 'conversation'; boundaryMessageId: string }
+  | { kind: 'targeted'; boundaryMessageId: string; sourceRevision: number }
   | (GenerationCompactionRequest & { boundaryMessageId: string })
 
 export type CompactionFailureCode = 'session_not_found' | 'summary_failed' | 'no_messages' | 'update_failed'

@@ -355,7 +355,10 @@ function buildSandboxAttachment(params: {
   let text = '\n\n<ATTACHMENT_FILE>\n'
   text += `<FILE_INDEX>${index}</FILE_INDEX>\n`
   text += `<FILE_NAME>${escapeXmlText(name)}</FILE_NAME>\n`
-  text += `<FILE_KEY>${escapeXmlText(key.startsWith('session-attachment:') ? key : uploadedFilePath(key))}</FILE_KEY>\n`
+  // The sandbox reader takes workspace paths. Only retrieval tools accept a file key.
+  if (retrieval) {
+    text += `<FILE_KEY>${escapeXmlText(key.startsWith('session-attachment:') ? key : uploadedFilePath(key))}</FILE_KEY>\n`
+  }
   text += `<FILE_SIZE>${escapeXmlText(size)}</FILE_SIZE>\n`
   text += '<FILE_CONTENT>\n'
   text += '</FILE_CONTENT>\n'

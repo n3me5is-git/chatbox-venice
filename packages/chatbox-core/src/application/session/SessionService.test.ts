@@ -26,6 +26,31 @@ function createHarness() {
 }
 
 describe('SessionService', () => {
+  test('only removes sidebar metadata after confirming that the conversation record is absent', async () => {
+    const { repository, service } = createHarness()
+    const session = createTestSession('s')
+    repository.records.set('s', createTestRecord(session, 100))
+    const remove = vi.spyOn(repository.meta, 'delete')
+    const project = vi.spyOn(repository, 'projectLatestSession')
+
+    project.mockRejectedValueOnce(new Error('Archive is unavailable'))
+    await expect(service.removeConfirmedOrphanSidebarEntry('s')).rejects.toThrow('Archive is unavailable')
+    expect(remove).not.toHaveBeenCalled()
+    expect(await service.hasConfirmedOrphanSidebarEntry('s')).toBe(true)
+
+    await repository.seedSession(session)
+    await expect(service.removeConfirmedOrphanSidebarEntry('s')).resolves.toBe(false)
+    expect(await repository.meta.getById('s')).toBeTruthy()
+    expect(remove).not.toHaveBeenCalled()
+
+    const orphan = createTestSession('orphan')
+    repository.records.set(orphan.id, createTestRecord(orphan, 100))
+    await expect(service.removeConfirmedOrphanSidebarEntry('orphan')).resolves.toBe(true)
+    expect(remove).toHaveBeenCalledOnce()
+    expect(remove).toHaveBeenCalledWith('orphan')
+    expect(await repository.meta.getById('orphan')).toBeNull()
+  })
+
   test('refreshes cached folders and both session lists after imported data changes', async () => {
     const { repository, events, published, writes } = createHarness()
     let persisted: SessionFolder[] = [{ id: 'old', name: 'Old' }]

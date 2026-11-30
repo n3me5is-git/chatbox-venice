@@ -21,6 +21,9 @@ export async function planCompactionStructure(
   if (!boundary || boundary.threadId !== operation.threadId) return empty()
   const thread = await reader.thread(boundary.threadId)
   if (!thread) return empty()
+  if (operation.coverage.kind === 'targeted' && (
+    operation.coverage.sourceRevision !== reader.revision || thread.threadId !== reader.activeThread.threadId
+  )) return empty()
   if (operation.coverage.kind === 'generation') {
     const targetId = operation.coverage.targetMessageId
     const target = (await reader.messages([targetId]))[0]

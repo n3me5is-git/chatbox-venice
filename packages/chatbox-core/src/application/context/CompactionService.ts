@@ -254,8 +254,13 @@ export class CompactionService {
         sessionId,
         expectedRevision: read.revision,
         maxContextMessageCount: sessionSettings.maxContextMessageCount,
-        reserveCurrentInput: true,
-        ...(request.kind === 'generation' ? { targetMessageId: request.targetMessageId } : {}),
+        reserveCurrentInput: request.kind !== 'targeted',
+        ...(request.kind === 'generation' || request.kind === 'targeted'
+          ? { targetMessageId: request.targetMessageId }
+          : {}),
+        ...(request.kind === 'targeted'
+          ? { threadId: read.activeThreadId, includeTarget: true, includeConversationIds: true }
+          : {}),
       })
       if (!source) return this.failure('session_not_found', 'Session not found')
 

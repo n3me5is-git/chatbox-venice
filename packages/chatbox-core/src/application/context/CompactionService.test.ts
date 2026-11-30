@@ -36,6 +36,7 @@ function createHarness(
     beforeUpdate?: (session: Session) => Session
     logger?: LoggerPort
     messages?: Message[]
+    messageForksHash?: Session['messageForksHash']
     maxContextMessageCount?: number
   } = {}
 ) {
@@ -52,6 +53,7 @@ function createHarness(
       modelId: 'gpt-4.1',
       autoCompaction: options.autoCompaction,
     },
+    messageForksHash: options.messageForksHash,
   }
   const sessionSettings: SessionSettings = {
     provider: 'openai',
@@ -144,6 +146,81 @@ function createHarness(
 }
 
 describe('CompactionService', () => {
+  test('compacts through the selected message and preserves later messages, file IDs and citation URLs', async () => {
+    const file: MessageFile = { id: 'file-1', name: 'Spec.pdf', fileType: 'application/pdf', storageKey: 'file-contents' }
+    const citation = 'https://chatbox.invalid/knowledge/1/2/abcd'
+    const messages: Message[] = [
+      { ...message('user', 'user'), files: [file] },
+      { ...message('selected', 'assistant'), contentParts: [{ type: 'text', text: `See [source](${citation})` }] },
+      message('later', 'user'),
+      message('answer', 'assistant'),
+    ]
+    const harness = createHarness({ messages })
+    const result = await harness.service.run('session-1', { kind: 'targeted', targetMessageId: 'selected' })
+    expect(result).toMatchObject({ status: 'compacted', coverage: { kind: 'targeted', boundaryMessageId: 'selected' } })
+    expect(harness.generate.mock.calls[0][0].messages.map((entry) => entry.id)).toEqual(['user', 'selected'])
+    expect(harness.session.messages.map((entry) => entry.id)).toEqual(['user', 'selected', 'summary-message', 'later', 'answer'])
+    expect(harness.session.messages[1].contentParts).toEqual(messages[1].contentParts)
+    expect(harness.session.messages[2].compactedFiles).toEqual([expect.objectContaining({ id: 'file-1' })])
+    expect(selectContextMessages(harness.session.messages, { compactionPoints: harness.session.compactionPoints })
+      .map((entry) => entry.id)).toEqual(['summary-message', 'later', 'answer'])
+    await expect(harness.service.run('session-1', { kind: 'targeted', targetMessageId: 'selected' }))
+      .resolves.toEqual({ status: 'skipped', reason: 'stale_path' })
+  })
+
+  test('does not publish a targeted summary after a concurrent edit', async () => {
+    const harness = createHarness({
+      beforeUpdate: (session) => ({
+        ...session,
+        messages: session.messages.map((entry) => entry.id === 'user'
+          ? { ...entry, contentParts: [{ type: 'text', text: 'Updated while summarizing' }] }
+          : entry),
+      }),
+    })
+    const result = await harness.service.run('session-1', { kind: 'targeted', targetMessageId: 'user' })
+    expect(result).toEqual({ status: 'skipped', reason: 'stale_path' })
+    expect(harness.session.compactionPoints).toBeUndefined()
+  })
+
+  test('keeps the inactive answer branch intact and only compacts the selected active branch', async () => {
+    const alternate = message('other-answer', 'assistant')
+    const harness = createHarness({
+      messages: [message('pivot', 'user'), message('visible-answer', 'assistant'), message('follow-up', 'user')],
+      messageForksHash: {
+        pivot: {
+          position: 1,
+          createdAt: 1,
+          lists: [{ id: 'other', messages: [alternate] }, { id: 'visible', messages: [] }],
+        },
+      },
+    })
+    await expect(harness.service.run('session-1', { kind: 'targeted', targetMessageId: alternate.id }))
+      .resolves.toEqual({ status: 'skipped', reason: 'stale_path' })
+    expect(harness.generate).not.toHaveBeenCalled()
+    await expect(harness.service.run('session-1', { kind: 'targeted', targetMessageId: 'visible-answer' }))
+      .resolves.toMatchObject({ status: 'compacted' })
+    expect(harness.session.messages.map((entry) => entry.id)).toEqual(['pivot', 'visible-answer', 'summary-message', 'follow-up'])
+    expect(harness.session.messageForksHash?.pivot.lists[0].messages.map((entry) => entry.id)).toEqual([alternate.id])
+  })
+
+  test('preserves both answer paths when compacting the user message they share', async () => {
+    const alternate = message('alternate', 'assistant')
+    const harness = createHarness({
+      messages: [message('pivot', 'user'), message('answer', 'assistant')],
+      messageForksHash: {
+        pivot: {
+          position: 1,
+          createdAt: 1,
+          lists: [{ id: 'other', messages: [alternate] }, { id: 'visible', messages: [] }],
+        },
+      },
+    })
+    await expect(harness.service.run('session-1', { kind: 'targeted', targetMessageId: 'pivot' }))
+      .resolves.toMatchObject({ status: 'compacted' })
+    expect(harness.session.messages.map((entry) => entry.id)).toEqual(['pivot', 'summary-message', 'answer'])
+    expect(harness.session.messageForksHash?.pivot.lists[0].messages.map((entry) => entry.id)).toEqual([alternate.id])
+  })
+
   test('rejects a retained round outside the target before generating or persisting a summary', async () => {
     const harness = createHarness()
     const result = await harness.service.run('session-1', {

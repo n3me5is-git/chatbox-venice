@@ -11,6 +11,7 @@ import { hasPendingSessionGeneration, withSessionGenerationLock } from '@chatbox
 import type { SessionLockState } from '@chatbox/core/session/action-gates'
 import { v4 as uuidv4 } from 'uuid'
 import { rendererApplication } from '@/app/renderer-application'
+import { forkT as ft } from '@/i18n/fork'
 import { getLogger } from '@/lib/utils'
 import { settingsService } from '@/settings-runtime'
 import { setCompactionUIState } from '@/stores/atoms/compactionAtoms'
@@ -165,6 +166,24 @@ export async function requestManualCompaction(
   return runAcceptedCompaction(sessionId, options, request, conversationAnchorId)
 }
 
+export async function requestTargetedCompaction(sessionId: string, targetMessageId: string) {
+  if (hasPendingSessionGeneration(sessionId) || !canCompressNow(sessionId, await getSessionLockStateNow(sessionId))) {
+    return { status: 'skipped', reason: 'busy' } as const
+  }
+  return withSessionGenerationLock(sessionId, async () => {
+    if (!canCompressNow(sessionId, await getSessionLockStateNow(sessionId))) {
+      return { status: 'skipped', reason: 'busy' } as const
+    }
+    return runCompactionWithUIState(sessionId, { kind: 'targeted', targetMessageId })
+  })
+}
+
+export function explainTargetedCompactionSkip(reason: Extract<CompactionServiceResult, { status: 'skipped' }>['reason']) {
+  if (reason === 'busy') return ft('Wait for the current chat activity to finish.')
+  if (reason === 'no_model') return ft('Choose a chat model to compact this conversation.')
+  return ft('Choose an uncompacted message in the active conversation.')
+}
+
 async function runAcceptedCompaction(
   sessionId: string,
   options: ManualCompactionOptions,
@@ -221,6 +240,7 @@ async function compactWithUIState(
         error: null,
         streamingText: '',
         summaryMessageId: null,
+        retryTargetMessageId: undefined,
       })
       options.onStart?.()
     },
@@ -246,6 +266,7 @@ async function compactWithUIState(
         streamingText: '',
         summaryMessageId: null,
         retryPrompt: options.prompt,
+        retryTargetMessageId: request.kind === 'targeted' ? request.targetMessageId : undefined,
       })
       break
     case 'skipped':

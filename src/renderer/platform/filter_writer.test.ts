@@ -196,6 +196,20 @@ describe('MobileExporter', () => {
     expect(filesystemMock.deleteFile).toHaveBeenCalled()
   })
 
+  test.each(['android', 'ios'] as const)('supports ZIP export and cancellation on an older %s WebView', async (platform) => {
+    buildPlatformMock.value = platform
+    const controller = new AbortController()
+    Object.defineProperty(controller.signal, 'throwIfAborted', { value: undefined })
+    async function* data() { yield new Uint8Array([1, 2, 3]) }
+    await expect(new MobileExporter().exportStreamingFile('backup.zip', data, 'application/zip', controller.signal))
+      .resolves.toMatchObject({ boundedMemory: true })
+    const writes = filesystemMock.writeFile.mock.calls.length
+    controller.abort()
+    await expect(new MobileExporter().exportStreamingFile('backup.zip', data, 'application/zip', controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(filesystemMock.writeFile).toHaveBeenCalledTimes(writes)
+  })
+
   test('cleans up a small iOS ZIP using its auto-renamed path', async () => {
     buildPlatformMock.value = 'ios'
     filesystemMock.stat.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('not found'))

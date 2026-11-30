@@ -12,6 +12,13 @@ import {agentsEnglish,agentsItalian} from './agents-resources'
 import {transferEnglish,transferItalian} from './transfer-resources'
 import { chatRetentionEnglish, chatRetentionItalian } from './chat-retention-resources'
 export const forkEnglish = {
+  "Remove from sidebar":"Remove from sidebar",
+  "The sidebar entry could not be removed.":"The sidebar entry could not be removed.",
+  "Compact up to here":"Compact up to here",
+  "Include this message?":"Include this message?",
+  "Wait for the current chat activity to finish.":"Wait for the current chat activity to finish.",
+  "Choose a chat model to compact this conversation.":"Choose a chat model to compact this conversation.",
+  "Choose an uncompacted message in the active conversation.":"Choose an uncompacted message in the active conversation.",
   ...chatRetentionEnglish,
   ...localOcrEnglish,
   ...portableKnowledgeEnglish,
@@ -683,6 +690,13 @@ export const forkEnglish = {
   "This model does not declare native function calling. Choose encrypted text tools or another model.": "This model does not declare native function calling. Choose encrypted text tools or another model.",
 } as const
 export const forkTranslations: Record<string, Record<string,string>> = { 'it-IT': {
+  "Remove from sidebar":"Rimuovi dalla barra laterale",
+  "The sidebar entry could not be removed.":"Impossibile rimuovere la voce dalla barra laterale.",
+  "Compact up to here":"Comprimi fino a qui",
+  "Include this message?":"Includere questo messaggio?",
+  "Wait for the current chat activity to finish.":"Attendi che l’attività in corso nella chat finisca.",
+  "Choose a chat model to compact this conversation.":"Scegli un modello chat per comprimere la conversazione.",
+  "Choose an uncompacted message in the active conversation.":"Scegli un messaggio non ancora compresso della conversazione attiva.",
   ...chatRetentionItalian,
   ...localOcrItalian,
   ...mcpItalian,

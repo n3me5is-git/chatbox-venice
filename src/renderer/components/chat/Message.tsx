@@ -34,6 +34,7 @@ import {
   IconCode,
   IconCopy,
   IconDotsVertical,
+  IconFold,
   IconInfoCircle,
   IconLoader2,
   IconMessageReport,
@@ -65,6 +66,7 @@ import { AppTooltip as Tooltip1 } from '@/components/ui/tooltip'
 import { useMessageGenerationStop } from '@/hooks/useGenerationStop'
 import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { formatElapsedTime } from '@/hooks/useThinkingTimer'
+import { forkT as ft } from '@/i18n/fork'
 import { cn } from '@/lib/utils'
 import { navigateToSettings } from '@/modals/settings-navigation'
 import { getImageToolArtifactRecordId } from '@shared/image-background-task-result'
@@ -258,6 +260,17 @@ const _Message: FC<Props> = (props) => {
   }, [msg, sessionId, stopMessageAndWait])
 
   const generationLocked = isGenerationLocked(sessionLocks)
+  const canCompactHere = props.sessionType !== 'picture' && !msg.isSummary && !msg.isForkMarker &&
+    !msg.generating && !msg.error && !msg.errorCode && (msg.role === 'user' || msg.role === 'assistant')
+  const compactHere = useCallback(async () => {
+    try {
+      const { requestTargetedCompaction, explainTargetedCompactionSkip } = await import('@/packages/context-management/compaction')
+      const result = await requestTargetedCompaction(sessionId, msg.id)
+      if (result.status === 'skipped') toastActions.add(explainTargetedCompactionSkip(result.reason))
+    } catch {
+      toastActions.add(ft('Compression could not start'))
+    }
+  }, [sessionId, msg.id])
 
   // Static mode policy (hidden entries), as opposed to the transient
   // sessionLocks gates (disabled + notice). Work mode allows delete and
@@ -739,6 +752,13 @@ const _Message: FC<Props> = (props) => {
         testId: TestId.message.actionQuote,
         onClick: quoteMsg,
       },
+      ...(canCompactHere ? [{
+        text: ft('Compact up to here'),
+        icon: IconFold,
+        disabled: generationLocked,
+        doubleCheck: { text: ft('Include this message?'), color: 'chatbox-primary' },
+        onClick: compactHere,
+      }] : []),
       { divider: true },
       ...(msg.role === 'assistant'
         ? [
@@ -794,6 +814,8 @@ const _Message: FC<Props> = (props) => {
       replyBelowGate.allowed,
       canEditMessage,
       canDeleteMessage,
+      canCompactHere,
+      compactHere,
       confirmCacheBreakingDelete,
     ]
   )
