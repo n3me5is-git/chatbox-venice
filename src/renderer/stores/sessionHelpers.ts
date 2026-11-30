@@ -8,6 +8,8 @@ import {
 import { projectSessionMeta, SessionSearchService, type SessionSearchOptions } from '@chatbox/core/application/session'
 import { isActionAvailableInMode, resolveSessionMode } from '@chatbox/core/session/mode-policy'
 import { isSessionAttachmentRagSupportedFilePath, isSupportedFile, isTextFilePath } from '@shared/file-extensions'
+import { chatSpeechPrivacy } from '@shared/speech'
+import { isDeepSeekOcrFile } from '@shared/services/deepseek-tools'
 import {
   CHATBOX_AI_PARSER_LICENSE_KEY_REQUIRED_ERROR,
   EMPTY_ATTACHMENT_CONTENT_ERROR,
@@ -19,6 +21,7 @@ import { BrowserAttachmentAdapter } from '@/adapters/BrowserAttachmentAdapter'
 import { CapacitorAttachmentAdapter } from '@/adapters/CapacitorAttachmentAdapter'
 import { DesktopAttachmentAdapter } from '@/adapters/DesktopAttachmentAdapter'
 import { rendererApplication } from '@/app/renderer-application'
+import { createDeepSeekTools, rethrowDeepSeekToolError } from '@/packages/deepseek-tools'
 import { getLogger } from '@/lib/utils'
 import { PREVIEW_LINES } from '@/packages/context-management/attachment-payload'
 import * as localParser from '@/packages/local-parser'
@@ -548,6 +551,14 @@ async function parsePickedAsset(
   const parserConfig = getEffectiveDocumentParserConfig()
   log.debug(`Using document parser: ${parserConfig.type} for file: ${asset.name}`)
   switch (parserConfig.type) {
+    case 'deepseek': {
+      if (!options.allowDeepSeekOcr || !isDeepSeekOcrFile(file.name)) {
+        return parseFileWithLocalFallback(file, { allowChatboxAIFallback: false })
+      }
+      const key = settingsStore.getState().getSettings().providers?.deepseek?.apiKey ?? ''
+      const content = await createDeepSeekTools(key).extract(file).catch(rethrowDeepSeekToolError)
+      return { content, tokenCountMap: {}, parserType: 'deepseek' }
+    }
     case 'none':
       throw new Error('document_parser_not_configured')
     case 'local':
@@ -657,7 +668,7 @@ async function prepareFileAttachmentOnce(
 ): Promise<AttachmentPreparationResult> {
   try {
     const result =
-      platform.type === 'mobile' && options?.agentMode
+      platform.type === 'mobile' && options?.agentMode && !options.allowDeepSeekOcr
         ? await prepareLocalWorkAttachment(
             asset,
             () => pickedAssetAdapter.readDataUrl(asset),
@@ -707,9 +718,16 @@ export function prepareFileAttachment(
 
 async function prepareFileAttachmentAccepted(
   file: File,
-  _settings: SessionSettings,
+  settings: SessionSettings,
   options?: AttachmentPreparationOptions
 ): Promise<AttachmentPreparationResult> {
+  if (getEffectiveDocumentParserConfig().type === 'deepseek') {
+    options = {
+      ...options,
+      allowDeepSeekOcr: options?.source !== 'pasted-text' && !isTextFilePath(file.name) &&
+        isDeepSeekOcrFile(file.name) && chatSpeechPrivacy(settingsStore.getState().getSettings(), settings) === 'standard',
+    }
+  }
   const asset = pickedAssetAdapter.fromFile(file)
   try {
     try {

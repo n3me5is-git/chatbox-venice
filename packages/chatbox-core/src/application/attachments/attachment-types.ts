@@ -65,6 +65,8 @@ export interface AttachmentAnalysisPort {
 export interface AttachmentPreparationOptions {
   agentMode?: boolean
   source?: 'pasted-text'
+  /** The renderer has authorized the optional DeepSeek document parser for this attachment. */
+  allowDeepSeekOcr?: boolean
 }
 
 export interface PreparedAttachment {

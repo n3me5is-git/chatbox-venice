@@ -1,5 +1,6 @@
 import type { Settings } from './types'
 import type { ApiRequestOptions } from './types/adapters'
+import { DEEPSEEK_ASR_MODEL, DEEPSEEK_ASR_SECONDS, DeepSeekToolError, DeepSeekTools } from './services/deepseek-tools'
 import { speechBinding,speechSelection,speechPrivacyDecision,speechModelKind,type SpeechKind,type SpeechPrivacy,type SpeechCatalogModel } from './speech'
 
 export interface SpeechContext { sessionId?:string; selected?:{provider:string;modelId:string} }
@@ -14,6 +15,12 @@ export interface SpeechDependencies {
 export class SpeechError extends Error { constructor(message:string,readonly values:Record<string,string|number>={}){super(message)} }
 const PRIVATE_BLOCK='Speech is disabled because this chat is private and the speech model is not declared private. Choose a private speech model in Default models.'
 export const MAX_SPEECH_BYTES=20*1024*1024
+function deepSeekSpeechModel(binding: string): SpeechCatalogModel {
+  return {
+    provider: 'deepseek', model: DEEPSEEK_ASR_MODEL, kind: 'asr', name: 'DeepSeek ASR', binding,
+    metadata: { accepted_audio_formats: ['wav', 'ogg'], max_audio_seconds: DEEPSEEK_ASR_SECONDS },
+  }
+}
 export function speechBase(host:string){
   const url=new URL(host)
   if(!['https:','http:'].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new SpeechError('Invalid speech provider endpoint')
@@ -40,7 +47,11 @@ export class SpeechClient {
     if(!provider.audioEnabled)throw new SpeechError('Enable audio in Venice provider settings first')
     if(!provider.apiKey&&!['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname))throw new SpeechError('Configure the speech provider API key first')
     const binding=await speechBinding(provider.id,origin,provider.apiKey)
-    const model=settings.speechCatalog?.find(item=>item.provider===selection.provider&&item.model===selection.model&&item.kind===kind&&item.binding===binding)
+    if (provider.id === 'deepseek' && (kind !== 'asr' || selection.model !== DEEPSEEK_ASR_MODEL)) {
+      throw new SpeechError('Choose DeepSeek ASR for speech recognition.')
+    }
+    const model=provider.id==='deepseek' ? deepSeekSpeechModel(binding) :
+      settings.speechCatalog?.find(item=>item.provider===selection.provider&&item.model===selection.model&&item.kind===kind&&item.binding===binding)
     const privacy=await this.deps.privacy(context),decision=speechPrivacyDecision(privacy,model?.metadata)
     if(decision==='block')throw new SpeechError(PRIVATE_BLOCK)
     if(provider.id==='venice'&&!model)throw new SpeechError('Reload speech models after changing the Venice endpoint or API key')
@@ -65,6 +76,19 @@ export class SpeechClient {
   async transcribe(context:SpeechContext,file:File,signal:AbortSignal,confirm:()=>Promise<boolean>){
     if(!file.size||file.size>25*1024*1024)throw new SpeechError('Choose an audio recording up to 25 MB')
     const selected=await this.authorize('asr',context,signal,confirm)
+    if (selected.provider.id === 'deepseek') {
+      const tools = new DeepSeekTools(selected.provider.apiKey, request => this.deps.request(request))
+      const text = await tools.transcribe(file, signal).catch(error => {
+        if (error instanceof DeepSeekToolError) throw new SpeechError(error.message, { status: error.status ?? 0 })
+        throw error
+      })
+      await this.deps.assertAccess(context)
+      signal.throwIfAborted()
+      if ((await this.resolve('asr', context)).fingerprint !== selected.fingerprint) {
+        throw new SpeechError('Speech settings or chat privacy changed. Review the request again.')
+      }
+      return text
+    }
     const form=new FormData();form.set('model',selected.selection.model);form.set('file',file);form.set('response_format','json')
     if(selected.options.language&&selected.options.language!=='auto')form.set('language',selected.options.language)
     const response=await this.call(selected.provider,selected.origin+'/audio/transcriptions',form,signal)
@@ -102,6 +126,11 @@ export class SpeechClient {
     const provider=this.deps.provider(providerId),origin=speechBase(provider.apiHost)
     if(!provider.enabled)throw new SpeechError('This speech provider is disabled')
     const binding=await speechBinding(providerId,origin,provider.apiKey),headers:Record<string,string>=provider.apiKey?{Authorization:'Bearer '+provider.apiKey}:{}
+    if (providerId === 'deepseek') {
+      if (!provider.apiKey.trim()) throw new SpeechError('Configure the DeepSeek API key in provider settings.')
+      signal.throwIfAborted()
+      return [deepSeekSpeechModel(binding)]
+    }
     const response=await this.deps.request({url:origin+'/models'+(providerId==='venice'?'?type=all':''),method:'GET',headers,signal,retry:0,useProxy:false})
     if(!response.ok){await response.body?.cancel();throw new SpeechError('Unable to load speech models')}
     const bytes=await boundedBytes(response,8*1024*1024,signal)

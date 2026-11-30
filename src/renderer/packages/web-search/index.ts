@@ -1,6 +1,8 @@
 import {forkT as ft} from '@/i18n/fork'
 import { veniceCredentialRevision } from '@/packages/venice/models'
 import { cachified } from '@epic-web/cachified'
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils'
 import type { SearchResultItem } from '@shared/types'
 import { truncate } from 'lodash'
 import platform from '@/platform'
@@ -11,6 +13,7 @@ import type WebSearch from './base'
 import { BingSearch } from './bing'
 import { BingNewsSearch } from './bing-news'
 import { BochaSearch } from './bocha'
+import { DeepSeekSearch } from './deepseek'
 import { VeniceSearch } from './venice'
 import type { VeniceSearchEngine } from '@shared/web-search-tool'
 import { ChatboxSearch } from './chatbox-search'
@@ -30,6 +33,12 @@ function getSearchProviders(veniceEngine?: VeniceSearchEngine) {
   const language = getLanguage()
 
   switch (provider) {
+    case 'deepseek': {
+      const key = settingsStore.getState().getSettings().providers?.deepseek?.apiKey?.trim()
+      if (!key) throw new Error(ft('Configure the DeepSeek API key in provider settings.'))
+      selectedProviders.push(new DeepSeekSearch(key))
+      break
+    }
     case 'venice': {
       const configured = settingsStore.getState().getSettings().providers?.venice
       if (!configured?.apiKey || configured.venice?.enabled === false) throw new Error(ft('Configure and enable Venice in provider settings.'))
@@ -151,8 +160,17 @@ export const webSearchExecutor = async (
   const provider = webSearch.provider
   if (veniceSearchProvider && provider !== 'venice') throw new Error(ft('Venice is no longer the configured web search provider. Select Venice again before using this tool.'))
   const engine = veniceSearchProvider || webSearch.veniceSearchProvider || 'brave'
-  const cacheIdentity =
-    provider === 'searxng' ? `${provider}:${normalizeSearxngBaseUrl(webSearch.searxngBaseUrl ?? '')}` : provider === 'venice' ? `${provider}:${settingsStore.getState().getSettings().providers?.venice?.apiHost}:${engine}:${veniceCredentialRevision(settingsStore.getState().providers?.venice?.apiHost, settingsStore.getState().providers?.venice?.apiKey)}` : provider
+  let cacheIdentity: string = provider
+  if (provider === 'deepseek') {
+    const key = settingsStore.getState().getSettings().providers?.deepseek?.apiKey?.trim() ?? ''
+    cacheIdentity = `deepseek:${bytesToHex(sha256(key))}`
+  } else if (provider === 'searxng') {
+    cacheIdentity = `${provider}:${normalizeSearxngBaseUrl(webSearch.searxngBaseUrl ?? '')}`
+  } else if (provider === 'venice') {
+    const saved = settingsStore.getState().getSettings().providers?.venice
+    const raw = settingsStore.getState().providers?.venice
+    cacheIdentity = `${provider}:${saved?.apiHost}:${engine}:${veniceCredentialRevision(raw?.apiHost, raw?.apiKey)}`
+  }
   const searchResults = await cachified({
     cache,
     key: `search-context:${cacheIdentity}:${query}`,
@@ -166,7 +184,7 @@ export const webSearchExecutor = async (
  * Single source of truth: which configured providers offer the parse_link tool.
  * Keep in sync with the provider classes' `supportsParseLink` flags.
  */
-export const PROVIDERS_WITH_PARSE_LINK: ReadonlySet<string> = new Set(['build-in', 'tavily'])
+export const PROVIDERS_WITH_PARSE_LINK: ReadonlySet<string> = new Set(['build-in', 'tavily', 'deepseek'])
 
 /**
  * Returns the first configured search provider that supports parseLink.

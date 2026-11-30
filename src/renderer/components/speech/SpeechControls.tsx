@@ -32,13 +32,14 @@ function useSpeechGuard(context:SpeechContext,kind:SpeechKind,stop:()=>void){
   return blocked
 }
 export function SpeechMicrophone({context,onText,disabled=false,client=speechClient}:{context:SpeechContext;onText:(text:string)=>void;disabled?:boolean;client?:Pick<typeof speechClient,'check'|'transcribe'>}){
+  const [maxRecordingSeconds, setMaxRecordingSeconds] = useState<number>()
   const [opened,setOpened]=useState(false),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[file,setFile]=useState<File|null>(null),[formats,setFormats]=useState<string[]>()
   const controller=useRef<AbortController>()
   const stop=useCallback(()=>{controller.current?.abort();setOpened(false);setReady(false);setBusy(false);setFile(null);setError('')},[])
   const blocked=useSpeechGuard(context,'asr',stop)
   const open=async()=>{
     window.dispatchEvent(new Event('chatbox:speech-start'));setOpened(true);setError('');setReady(false);const task=new AbortController();controller.current=task
-    try{const selected=await client.check('asr',context);task.signal.throwIfAborted();const values=selected.model?.metadata?.accepted_audio_formats;setFormats(Array.isArray(values)?values.map(String):undefined);setReady(true)}catch(error){if(!task.signal.aborted)setError(failure(error))}
+    try{const selected=await client.check('asr',context);task.signal.throwIfAborted();const values=selected.model?.metadata?.accepted_audio_formats;setFormats(Array.isArray(values)?values.map(String):undefined);const limit=selected.model?.provider==='deepseek'?selected.model.metadata?.max_audio_seconds:undefined;setMaxRecordingSeconds(typeof limit==='number'?limit:undefined);setReady(true)}catch(error){if(!task.signal.aborted)setError(failure(error))}
   }
   const transcribe=async()=>{
     if(!file||busy)return;const task=new AbortController();controller.current=task;setBusy(true);setError('')
@@ -50,7 +51,7 @@ export function SpeechMicrophone({context,onText,disabled=false,client=speechCli
       {error&&<Alert color="red" role="alert">{error}</Alert>}
       {!ready&&!error&&<Loader size="sm"/>}
       {ready&&<><Text size="sm">{ft('The recording is transcribed with your global speech recognition model. The resulting text is added to the draft; it is never sent to the chat automatically.')}</Text>
-        {!busy&&<VeniceRecorder compatibleFormats={formats} onRecorded={value=>{setFile(value);setError('')}}/>}
+        {!busy&&<VeniceRecorder compatibleFormats={formats} maxSeconds={maxRecordingSeconds} onRecorded={value=>{setFile(value);setError('')}}/>}
         {file&&<Text size="sm">{ft('Recording ready to transcribe')}</Text>}
         <Group justify="end"><Button variant="default" onClick={stop}>{ft('Cancel')}</Button><Button loading={busy} disabled={!file} onClick={()=>void transcribe()}>{ft('Transcribe into draft')}</Button></Group>
       </>}

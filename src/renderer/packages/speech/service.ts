@@ -1,6 +1,7 @@
 import { SystemProviders } from '@shared/defaults'
 import { ModelProviderType,SessionSettingsSchema } from '@shared/types'
-import { chatSpeechPrivacy } from '@shared/speech'
+import { chatSpeechPrivacy, type SpeechKind } from '@shared/speech'
+import { DEEPSEEK_TOOL_ORIGIN } from '@shared/services/deepseek-tools'
 import { SpeechClient,SpeechError,type SpeechContext } from '@shared/speech-client'
 import { createModelDependencies } from '@/adapters'
 import { rendererApplication } from '@/app/renderer-application'
@@ -9,9 +10,9 @@ import { getSessionSettings } from '@/stores/session/session-settings'
 import { vaultRuntimeFor } from '@/packages/vault/runtime'
 import platform from '@/platform'
 
-export function speechProviders(){
+export function speechProviders(kind?: SpeechKind){
   const settings=settingsStore.getState().getSettings()
-  return [...SystemProviders(),...(settings.customProviders??[])].filter(provider=>provider.type===ModelProviderType.OpenAI&&(['venice','openai','groq'].includes(provider.id)||provider.isCustom)&&(settings.providers?.[provider.id]?.apiKey||provider.isCustom)&&!(provider.id==='venice'&&settings.providers?.venice?.venice?.enabled===false))
+  return [...SystemProviders(),...(settings.customProviders??[])].filter(provider=>provider.type===ModelProviderType.OpenAI&&(['venice','openai','groq'].includes(provider.id)||provider.isCustom||kind==='asr'&&provider.id==='deepseek')&&(settings.providers?.[provider.id]?.apiKey||provider.isCustom)&&!(provider.id==='venice'&&settings.providers?.venice?.venice?.enabled===false))
 }
 async function assertAccess(context:SpeechContext){
   // The home composer uses the reserved "new" id before the first message creates a session.
@@ -23,6 +24,9 @@ export const speechClient=new SpeechClient({
   settings:()=>settingsStore.getState().getSettings(),
   provider:id=>{
     const settings=settingsStore.getState().getSettings(),definition=[...SystemProviders(),...(settings.customProviders??[])].find(provider=>provider.id===id)
+    if (id === 'deepseek') {
+      return { id, apiHost: DEEPSEEK_TOOL_ORIGIN, apiKey: settings.providers?.deepseek?.apiKey?.trim() || '', enabled: true, audioEnabled: true }
+    }
     if(!definition||definition.type!==ModelProviderType.OpenAI||!(['venice','openai','groq'].includes(id)||definition.isCustom))throw new SpeechError('Choose an OpenAI-compatible speech provider')
     const saved=settings.providers?.[id]
     return {id,apiHost:saved?.apiHost||definition.defaultSettings?.apiHost||'',apiKey:saved?.apiKey||'',enabled:id!=='venice'||saved?.venice?.enabled!==false,audioEnabled:id!=='venice'||saved?.venice?.audioEnabled===true}

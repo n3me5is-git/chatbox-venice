@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { AdaptiveSelect } from '@/components/AdaptiveSelect'
 import { CheckedFieldRow } from '@/components/settings/CheckedFieldRow'
 import { SettingRow, SettingsSection } from '@/components/settings/SettingsLayout'
+import { Anchor } from '@mantine/core'
+import { forkT as ft } from '@/i18n/fork'
+import { navigateToSettings } from '@/modals/settings-navigation'
 import platform from '@/platform'
 import { getPlatformDefaultDocumentParser, useSettingsStore } from '@/stores/settingsStore'
 
@@ -15,6 +18,7 @@ const ALL_PARSER_OPTIONS: {
   { value: 'local', label: 'Local' },
   { value: 'chatbox-ai', label: 'Chatbox AI' },
   { value: 'mineru', label: 'MinerU', desktopOnly: true }, // Only available on desktop (requires IPC)
+  { value: 'deepseek', label: 'DeepSeek OCR' },
 ]
 
 const PARSER_DESCRIPTIONS: Record<DocumentParserType, string> = {
@@ -24,6 +28,7 @@ const PARSER_DESCRIPTIONS: Record<DocumentParserType, string> = {
   'chatbox-ai':
     'Tries local parsing first without consuming compute points. If local parsing fails, Chatbox AI cloud parsing will be used and compute points will be consumed.',
   mineru: 'Third-party cloud parsing service, supports PDF and most Office files. Requires API token.',
+  deepseek: 'Sends supported attachments in standard chats to DeepSeek OCR using your provider API key.',
 }
 
 /** Parser choice and its credentials, as one settings section. */
@@ -80,6 +85,11 @@ export function DocumentParserSettings() {
           />
         )}
       />
+      {currentParserType === 'deepseek' && (
+        <Anchor component="button" type="button" onClick={() => navigateToSettings('/provider/deepseek')}>
+          {ft('Open DeepSeek settings')}
+        </Anchor>
+      )}
       {currentParserType === 'mineru' && (
         <CheckedFieldRow
           id="mineru-api-token"

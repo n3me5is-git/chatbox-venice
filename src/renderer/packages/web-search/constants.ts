@@ -6,6 +6,7 @@ export const WEB_SEARCH_PROVIDERS = [
   { value: 'querit', label: 'Querit' },
   { value: 'venice', label: 'Venice' },
   { value: 'searxng', label: 'SearXNG' },
+  { value: 'deepseek', label: 'DeepSeek' },
 ] as const
 
 export type WebSearchProviderValue = (typeof WEB_SEARCH_PROVIDERS)[number]['value']

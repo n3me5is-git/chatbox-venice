@@ -58,3 +58,22 @@ it('loads ASR/TTS catalog separately from chat/music and binds privacy to the ac
   const f=await fixture();f.request.mockResolvedValueOnce(Response.json({data:[{id:'tts-test',type:'tts',model_spec:{privacy:'private',voices:['sky']}},{id:'asr-test',type:'asr'},{id:'tts-queued',type:'music'},{id:'chat',type:'text'}]}))
   const result=await f.client.catalog('venice',new AbortController().signal);expect(result.map(model=>model.kind)).toEqual(['tts','asr']);expect(result[0].binding).toHaveLength(64);expect(JSON.stringify(result)).not.toContain('TEST_ONLY_KEY')
 })
+
+it.each(['standard', 'private', 'e2ee'] as const)('uses DeepSeek ASR only when allowed by chat privacy (%s)', async (privacy) => {
+  const { client, request, provider, settings } = await fixture(privacy)
+  provider.id = 'deepseek'
+  provider.apiHost = 'https://api.deepseek.com/v1'
+  settings.defaultASRModel = { provider: 'deepseek', model: 'deepseek-asr' }
+  const signal = new AbortController().signal
+  await expect(client.catalog('deepseek', signal)).resolves.toMatchObject([{ kind: 'asr', model: 'deepseek-asr' }])
+  const file = new File(['fixture'], 'recording.wav', { type: 'audio/wav' })
+  request.mockResolvedValueOnce(Response.json({ text: 'Dettatura' }))
+  const result = client.transcribe({}, file, signal, vi.fn())
+  if (privacy === 'standard') {
+    await expect(result).resolves.toBe('Dettatura')
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://api.deepseek.com/v1/tools/asr' }))
+  } else {
+    await expect(result).rejects.toThrow('disabled')
+    expect(request).not.toHaveBeenCalled()
+  }
+})
