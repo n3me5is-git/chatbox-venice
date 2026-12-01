@@ -217,14 +217,15 @@ try{
  await wait(() => evaluate('(' + toolCard + ')?.querySelector("img")?.naturalWidth > 0'), 'Android did not show the processed image thumbnail')
  assert.equal(await evaluate('(' + toolCard + ').getBoundingClientRect().height < 180'), true, 'The Android processing result is too large')
  await snap('native-image-tool-result')
+ const activeHistory = `[...document.querySelectorAll('[role="dialog"]')].find(e=>e.getClientRects().length&&e.checkVisibility({opacityProperty:true,visibilityProperty:true})&&e.querySelector('[role="heading"],h2')?.textContent.trim()==='Cronologia')`
  for (const [tab, historyLabel] of [['Immagini', 'Cronologia'], ['Strumenti immagine', 'Cronologia']]) {
    await clickExpression(studioTab(tab))
    await clickExpression(`[...document.querySelectorAll('button')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(historyLabel)}||e.textContent.trim()===${JSON.stringify(historyLabel)})`)
-   await wait(() => evaluate('!!document.querySelector(\'[role="dialog"]\')'), 'Android history did not open')
+   await wait(() => evaluate('!!(' + activeHistory + ')'), 'Android history did not open')
    if (tab === 'Immagini') {
      assert.equal(await evaluate('!!document.querySelector(\'[aria-label="Anteprima: Rimuovi sfondo"]\')'), false, 'The normal image history included a tool result')
      adb('shell','input','keyevent','4')
-     await wait(() => evaluate('!document.querySelector(\'[role="dialog"]\')'), 'Back did not close image history')
+     await wait(() => evaluate('!(' + activeHistory + ')'), 'Back did not close image history')
    }
  }
  const toolRow = 'document.querySelector("[data-creation-history-item]")'
@@ -233,7 +234,7 @@ try{
  await wait(() => evaluate('[...document.querySelectorAll(\'[role="menuitem"]\')].some(e=>e.textContent.trim()==="Elimina dal dispositivo")'), 'Android history actions did not open')
  await snap('native-image-tool-history')
  adb('shell', 'input', 'keyevent', '4')
- await wait(() => evaluate('!!(' + toolRow + ')&&!document.querySelector(\'[role="menu"]:not([data-hidden])\')'), 'Back did not close actions while leaving history open')
+ await wait(() => evaluate('!!(' + activeHistory + ')&&!!(' + toolRow + ')&&(' + toolRow + ').querySelector(\'[aria-label="Azioni sulla creazione"]\').getAttribute("aria-expanded")!=="true"'), 'Back did not close actions while leaving history open')
  report.studioHistory = { voice: true, imageToolThumbnail: true, categoryIsolation: true, nativeBack: true }
  report.passed=true
 }catch(error){report.passed=false;report.error=String(error);try{if(cdp)await snap('failure');if(evaluate)report.body=await evaluate('document.body.innerText');report.logcat=adb('logcat','-d','-t','300').slice(-30000)}catch{}throw error}finally{report.browserErrors=errors;await writeFile(output+'/report.json',JSON.stringify(report,null,2));socket?.close();if(embeddingRequest?.response&&!embeddingRequest.response.writableEnded)embeddingRequest.response.end('{}');server.close()}
