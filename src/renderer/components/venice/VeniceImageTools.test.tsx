@@ -14,7 +14,7 @@ vi.mock('@/components/security/ProtectedPreviewGate',()=>({ProtectedPreviewGate:
 import { VeniceImageTools } from './VeniceImageTools'
 beforeEach(async()=>{unlock.mockClear();await i18n.use(initReactI18next).init({resources:translationResources,lng:'en',fallbackLng:'en'})})
 afterEach(()=>cleanup())
-Object.defineProperty(window,'matchMedia',{writable:true,value:vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}))})
+Object.defineProperty(window,'matchMedia',{writable:true,value:vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn(),addListener:vi.fn(),removeListener:vi.fn()}))})
 vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}})
 Element.prototype.scrollIntoView=vi.fn()
 const record={id:'result',prompt:'tool',createdAt:1,referenceImages:[],generatedImages:['saved-image'],model:{provider:'venice' as const,modelId:'background-remove'},status:'done' as const}

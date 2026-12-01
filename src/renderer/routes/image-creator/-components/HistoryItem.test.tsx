@@ -13,7 +13,7 @@ vi.mock('@/adapters/CurrentBlobStorage', () => ({ currentBlobStorage: { get: moc
 vi.mock('@/packages/image-thumbnail', () => ({ createImageThumbnail: mocks.resize }))
 import { HistoryItem } from './HistoryItem'
 import type { ImageGeneration } from '@shared/types'
-Object.defineProperty(window,'matchMedia',{writable:true,value:vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}))})
+Object.defineProperty(window,'matchMedia',{writable:true,value:vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn(),addListener:vi.fn(),removeListener:vi.fn()}))})
 const record:ImageGeneration={id:'one',prompt:'A saved image',referenceImages:[],generatedImages:['original-large'],model:{provider:'venice',modelId:'image'},status:'done',createdAt:1}
 afterEach(()=>{cleanup();mocks.read.mockClear();mocks.resize.mockClear();vi.useRealTimers()})
 function Host({children}:{children:React.ReactNode}){

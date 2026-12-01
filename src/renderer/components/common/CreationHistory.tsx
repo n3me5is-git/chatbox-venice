@@ -49,7 +49,7 @@ export function CreationHistory({
         opened={opened}
         onClose={onClose}
         title={t('History')}
-        closeButtonProps={{ 'aria-label': t('Close'), size: 44 }}
+        closeButtonProps={{ 'aria-label': String(t('Close')), size: 44 }}
         position="bottom"
         size="auto"
         styles={{
@@ -92,7 +92,7 @@ export function CreationHistory({
         <Text size="sm" fw={600}>{t('History')}</Text>
         <Flex gap={4}>
           {newAction}
-          <ActionIcon aria-label={t('Close')} variant="subtle" color="gray" onClick={onClose}>
+          <ActionIcon aria-label={t('Close')} data-history-close variant="subtle" color="gray" onClick={onClose}>
             <IconChevronRight size={16} />
           </ActionIcon>
         </Flex>
