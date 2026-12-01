@@ -9,6 +9,7 @@ import platform from '@/platform'
 import { queryClient } from '@/stores/queryClient'
 import { assertVeniceEnabled } from '@shared/providers/definitions/models/venice/options'
 import type { ImageGeneration } from '@shared/types'
+import { createImageThumbnail } from '@/packages/image-thumbnail'
 export async function fetchImageToolCatalog(configuration=veniceConfiguration()){
  assertVeniceEnabled(configuration.options);if(!configuration.apiKey)throw Error('Configure a Venice API key first')
  const response=await(await createModelDependencies()).request.apiRequest({url:(configuration.apiHost||'https://api.venice.ai/api/v1').replace(/\/+$/,'')+'/models?type=upscale',method:'GET',headers:{Authorization:'Bearer '+configuration.apiKey},useProxy:false})
@@ -28,6 +29,15 @@ export async function runVeniceImageTool(input:{file:File;operation:ImageOperati
    if(await vault.available())await vault.assets.put(responseBytes(response,signal),{name:record.prompt,mime,kind:'image',model:record.model.modelId,sourceId:record.id},record.protection||'public',key,signal)
    else {const bytes=await readMediaBytes(response);try{signal.throwIfAborted();await platform.setStoreBlob(key,mediaDataUrl(bytes,mime))}finally{bytes.fill(0)}}
    return key
+  },
+  createThumbnail:async(key,signal)=>{
+   if(typeof createImageBitmap!=='function')return
+   const original=await platform.getStoreBlob(key)
+   const thumbnail=original&&await createImageThumbnail(original,signal)
+   if(!thumbnail||signal.aborted)return
+   const thumbnailKey=key+':thumbnail'
+   await platform.setStoreBlob(thumbnailKey,thumbnail)
+   return thumbnailKey
   },
  },request.apiRequest.bind(request),signal)
 }

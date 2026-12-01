@@ -2,8 +2,6 @@
 // catalog limit (some image editors accept 16 inputs, rather than the old 14).
 export const MAX_REFERENCE_IMAGES = 16
 
-export const HISTORY_PANEL_WIDTH = 170
-
 export { getRatioOptionsForModel } from '@shared/providers/definitions/image-models'
 
 // Display-only fallback for old generation records. Do not use this for selectable image models.

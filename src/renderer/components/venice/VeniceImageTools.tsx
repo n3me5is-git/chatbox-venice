@@ -5,18 +5,22 @@ import type { ImageGeneration } from '@shared/types'
 import type { MediaCatalogItem } from '@shared/providers/definitions/models/venice/media'
 import type { ImageOperation } from '@shared/providers/definitions/models/venice/image-processing'
 import { formatPrice } from '@shared/providers/definitions/models/venice/pricing'
-import { ImageInStorage } from '@/components/Image'
-import { ProtectedPreviewGate } from '@/components/security/ProtectedPreviewGate'
+import { IconPhoto } from '@tabler/icons-react'
+import { HistoryThumbnail } from '@/routes/image-creator/-components/HistoryThumbnail'
+import { StudioImagePreview } from './StudioImagePreview'
 import { requestProtectedAccess } from '@/components/security/requestUnlock'
 import { localFileOrigin } from '@/packages/local-file-origin'
 import { forkT as ft } from '@/i18n/fork'
 import { LibraryFileInput } from '@/components/local-library/LibraryFileInput'
 import { openVeniceDocumentation } from './VeniceModelInfo'
-export function VeniceImageTools({catalog=[],process}:{catalog?:MediaCatalogItem[];process?:(input:{file:File;operation:ImageOperation;scale?:2|4;creativity?:number;protection?:string;title:string;catalog:MediaCatalogItem[]},signal:AbortSignal)=>Promise<ImageGeneration>}){
+export function VeniceImageTools({catalog=[],process,hiddenResultId}:{catalog?:MediaCatalogItem[];hiddenResultId?:string;process?:(input:{file:File;operation:ImageOperation;scale?:2|4;creativity?:number;protection?:string;title:string;catalog:MediaCatalogItem[]},signal:AbortSignal)=>Promise<ImageGeneration>}){
  const {i18n}=useTranslation(),[file,setFile]=useState<File|null>(null),[operation,setOperation]=useState<ImageOperation>('background-remove'),[scale,setScale]=useState<2|4>(2),[creativity,setCreativity]=useState(0.01),[protectedOutput,setProtected]=useState(false),[result,setResult]=useState<ImageGeneration|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const [previewOpen,setPreviewOpen]=useState(false)
+ const resultCard=useRef<HTMLDivElement>(null)
+ useEffect(()=>{if(result)resultCard.current?.scrollIntoView({block:'nearest',behavior:'auto'})},[result])
  const controller=useRef<AbortController|null>(null),origin=localFileOrigin(file)
  const [prices,setPrices]=useState(catalog)
- useEffect(()=>{const stop=()=>{controller.current?.abort();setFile(null);setResult(null);setError('')};window.addEventListener('chatbox:privacy-lock',stop);return()=>{controller.current?.abort();window.removeEventListener('chatbox:privacy-lock',stop)}},[])
+ useEffect(()=>{const stop=()=>{controller.current?.abort();setFile(null);setResult(null);setPreviewOpen(false);setError('')};window.addEventListener('chatbox:privacy-lock',stop);return()=>{controller.current?.abort();window.removeEventListener('chatbox:privacy-lock',stop)}},[])
  const price=(prices.find(item=>item.type==='upscale')?.model_spec?.pricing?.upscale as Record<string,{usd?:number;diem?:number}>|undefined)?.[scale+'x']
  const run=async()=>{if(!file)return;const task=new AbortController();controller.current=task;setBusy(true);setError('');setResult(null)
   try{const protection=protectedOutput?(origin?.scope&&origin.scope!=='public'?origin.scope:'app'):undefined;if(protection&&!await requestProtectedAccess(protection))return;task.signal.throwIfAborted();const start=process||(await import('@/packages/venice/image-processing')).runVeniceImageTool;const record=await start({file,operation,scale,creativity,protection,title:ft(operation==='upscale'?'Upscale image':'Remove background'),catalog},task.signal);task.signal.throwIfAborted();setResult(record)}catch(error){if(!task.signal.aborted)setError(imageToolError(error))}finally{if(controller.current===task){controller.current=null;setBusy(false)}}
@@ -30,7 +34,16 @@ export function VeniceImageTools({catalog=[],process}:{catalog?:MediaCatalogItem
   <Alert color="blue">{ft('The selected image is sent to Venice over HTTPS. This image endpoint does not use text E2EE. The action may incur a charge.')}</Alert>
   {error&&<Alert color="red">{error}</Alert>}
   <Group><Button loading={busy} disabled={!file} onClick={()=>void run()}>{ft(operation==='upscale'?'Confirm and upscale':'Confirm and remove background')}</Button>{busy&&<Button variant="default" onClick={()=>controller.current?.abort()}>{ft('Stop')}</Button>}</Group>
-  {result&&<Paper withBorder radius="md" p="sm"><Stack><Text fw={600}>{ft('Saved in the local media library')}</Text><ProtectedPreviewGate key={result.id} scope={result.protection}><ImageInStorage storageKey={result.generatedImages[0]} className="max-h-[55dvh] max-w-full object-contain"/></ProtectedPreviewGate><Button variant="subtle" onClick={()=>setResult(null)}>{ft('Close preview')}</Button></Stack></Paper>}
+  {result&&result.id!==hiddenResultId&&(
+   <Paper ref={resultCard} withBorder radius="md" p="sm" data-image-tool-result aria-live="polite">
+    <Group wrap="wrap" gap="sm">
+     <HistoryThumbnail record={result}/>
+     <Stack gap={2} style={{flex:1,minWidth:100}}><Text fw={600}>{result.prompt}</Text><Text c="dimmed" size="xs">{ft('Saved in the local media library')}</Text></Stack>
+     <Button variant="light" size="xs" leftSection={<IconPhoto size={15}/>} onClick={()=>setPreviewOpen(true)}>{ft('Open preview')}</Button>
+    </Group>
+   </Paper>
+  )}
+  {result&&result.id!==hiddenResultId&&previewOpen&&<StudioImagePreview record={result} onClose={()=>setPreviewOpen(false)}/>}
  </Stack>
 }
 

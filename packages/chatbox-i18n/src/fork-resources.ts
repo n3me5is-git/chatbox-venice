@@ -12,6 +12,10 @@ import {agentsEnglish,agentsItalian} from './agents-resources'
 import {transferEnglish,transferItalian} from './transfer-resources'
 import { chatRetentionEnglish, chatRetentionItalian } from './chat-retention-resources'
 export const forkEnglish = {
+  "Resize history panel": "Resize history panel",
+  "Image processing result": "Image processing result",
+  "Unable to delete creation": "Unable to delete creation",
+  "No image available": "No image available",
   "Annotate reply selection": "Annotate reply selection",
   "Comment (optional)": "Comment (optional)",
   "Add to prompt": "Add to prompt",
@@ -714,6 +718,10 @@ export const forkEnglish = {
   "This model does not declare native function calling. Choose encrypted text tools or another model.": "This model does not declare native function calling. Choose encrypted text tools or another model.",
 } as const
 export const forkTranslations: Record<string, Record<string,string>> = { 'it-IT': {
+  "Resize history panel": "Ridimensiona il pannello Cronologia",
+  "Image processing result": "Risultato dell’elaborazione",
+  "Unable to delete creation": "Impossibile eliminare la creazione",
+  "No image available": "Nessuna immagine disponibile",
   "Annotate reply selection": "Annota il testo selezionato",
   "Comment (optional)": "Commento (facoltativo)",
   "Add to prompt": "Aggiungi al prompt",

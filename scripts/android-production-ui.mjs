@@ -21,6 +21,7 @@ const fixtureRequests=[]
 const audioFixture = Buffer.alloc(2044)
 Buffer.from('52494646f407000057415645666d74201000000001000100401f0000803e00000200100064617461d0070000', 'hex').copy(audioFixture)
 let audioQueueRequest
+const toolPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGP4n8bQQAlmGDVg1IBRA4aLAQBXVuUQatgPMQAAAABJRU5ErkJggg==', 'base64')
 const fixtureModels = { data: [
   { id: 'fixture-embedding', type: 'embedding', model_spec: { name: 'Fixture embedding', privacy: 'private' } },
   { id: 'fixture-image', type: 'image', model_spec: { name: 'Fixture Image', privacy: 'private', uncensored: false, constraints: { supportsNegativePrompt: true } } },
@@ -47,6 +48,9 @@ const server = createServer(async (request, response) => {
     requestAt = Date.now()
   } else if (path.endsWith('/api_keys/rate_limits')) {
     response.end(JSON.stringify({ data: { balances: { USD: 0, DIEM: 1.25, BUNDLED_CREDITS: 5 } } }))
+  } else if (path.endsWith('/image/background-remove')) {
+    response.setHeader('Content-Type', 'image/png')
+    response.end(toolPng)
   } else if (path.endsWith('/audio/queue')) {
     audioQueueRequest = JSON.parse(body)
     response.end(JSON.stringify({ model: 'seed-audio-1-0', queue_id: 'android-reference-job', status: 'QUEUED' }))
@@ -97,7 +101,7 @@ try{
  await wait(()=>evaluate(`!![...document.querySelectorAll('button')].find(e=>e.textContent.trim()==='Nuova raccolta')`),'Actual native KB did not open',90000)
  const buttons=await evaluate(`['Nuova raccolta','Apri collezione da cartella'].map(text=>{const e=[...document.querySelectorAll('button')].find(e=>e.textContent.trim()===text);if(!e)return null;const r=e.getBoundingClientRect();return {text,x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom}})`)
  assert.ok(buttons.every(Boolean),'Native folder action must actually be present');const width=await evaluate('innerWidth');assert.ok(buttons.every(b=>b.width>=width-48&&b.height>=44),'Native actions are not readable full-width controls');assert.ok(buttons[1].y>=buttons[0].bottom+4,'Native buttons overlap');report.buttons=buttons;report.viewport=await evaluate('({width:innerWidth,height:innerHeight,theme:document.documentElement.dataset.theme})');await snap('native-knowledge-it-dark')
- const clickExpression=async expression=>{let box,previous;const end=Date.now()+10000;while(Date.now()<end){const value=await evaluate(`(async()=>{const e=${expression};if(!e||e.disabled)return null;e.scrollIntoView({block:'center',behavior:'instant'});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);if(!r.width||!r.height||y<0||y>=innerHeight||!(hit===e||e.contains(hit)))return null;return{x,y}})()`);if(value&&previous&&Math.abs(value.x-previous.x)<.5&&Math.abs(value.y-previous.y)<.5){box=value;break}previous=value;await delay(60)}if(!box)throw Error('Native control missing, disabled or obscured: '+expression);await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[box]});await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})}
+ const clickExpression=async expression=>{report.lastClick=expression;let box,previous;const end=Date.now()+10000;while(Date.now()<end){const value=await evaluate(`(async()=>{const e=${expression};if(!e||e.disabled)return null;e.scrollIntoView({block:'center',behavior:'instant'});await Promise.race([new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))),new Promise(resolve=>setTimeout(resolve,300))]);const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);if(!r.width||!r.height||y<0||y>=innerHeight||!(hit===e||e.contains(hit)))return null;return{x,y}})()`);if(value&&previous&&Math.abs(value.x-previous.x)<.5&&Math.abs(value.y-previous.y)<.5){box=value;break}previous=value;await delay(60)}if(!box)throw Error('Native control missing, disabled or obscured: '+expression);await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[box]});await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})}
  const click=text=>clickExpression(`[...document.querySelectorAll('button')].findLast(e=>e.textContent.trim()===${JSON.stringify(text)})`)
  await click('Nuova raccolta');await wait(()=>evaluate(`!!document.querySelector('[role="dialog"] input')`),'Collection setup did not open')
  report.formInputs=await evaluate(`[...document.querySelectorAll('[role="dialog"] input')].map(e=>{const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {id:e.id,type:e.type,width:r.width,height:r.height,x:r.x,y:r.y,visibility:getComputedStyle(e).visibility,hit:hit?.tagName,hitClass:hit?.className,label:document.querySelector('label[for="'+CSS.escape(e.id)+'"]')?.textContent}})`)
@@ -198,5 +202,51 @@ try{
  assert.equal(audioQueueRequest.voice, undefined)
  await wait(() => fixtureRequests.some(request => request.path.endsWith('/audio/complete')), 'The simulated reference generation did not finish')
  report.audioReferenceGeneration = true
+ report.stage='Studio history'
+ await click('Cronologia')
+ await wait(() => evaluate('[...document.querySelectorAll(\'[role="dialog"]\')].some(e=>e.innerText.includes("@Audio1 Native reference"))'), 'The Android voice history did not show the generation')
+ adb('shell', 'input', 'keyevent', '4')
+ await wait(() => evaluate('![...document.querySelectorAll(\'[role="dialog"]\')].some(e=>e.innerText.includes("@Audio1 Native reference"))'), 'Back did not close the voice history')
+ const studioTab = label => '[...document.querySelectorAll("label")].find(e=>e.textContent.trim()===' + JSON.stringify(label) + ')'
+ report.stage='Image tool generation and history'
+ await clickExpression(studioTab('Strumenti immagine'))
+ await evaluate(`(async()=>{const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;const ctx=canvas.getContext('2d');ctx.fillStyle='#ff6600';ctx.fillRect(0,0,32,32);const png=await new Promise(r=>canvas.toBlob(r));const transfer=new DataTransfer();transfer.items.add(new File([png],'android-background.png',{type:'image/png'}));const input=document.querySelector('input[type="file"]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+ await click('Conferma e rimuovi sfondo')
+ const toolCard = 'document.querySelector("[data-image-tool-result]")'
+ await wait(() => evaluate('!!(' + toolCard + ')'), 'Android did not show a compact processed-image result')
+ await wait(() => evaluate('(' + toolCard + ')?.querySelector("img")?.naturalWidth > 0'), 'Android did not show the processed image thumbnail')
+ assert.equal(await evaluate('(' + toolCard + ').getBoundingClientRect().height < 180'), true, 'The Android processing result is too large')
+ await waitForVisible(toolCard, 'The Android image tool result did not scroll into view')
+ await snap('native-image-tool-result')
+ const activeHistory = `[...document.querySelectorAll('[role="dialog"]')].find(e=>e.getClientRects().length&&e.checkVisibility({opacityProperty:true,visibilityProperty:true})&&e.querySelector('[role="heading"],h2')?.textContent.trim()==='Cronologia')`
+ for (const [tab, historyLabel] of [['Immagini', 'Cronologia'], ['Strumenti immagine', 'Cronologia']]) {
+   await clickExpression(studioTab(tab))
+   await clickExpression(`[...document.querySelectorAll('button')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(historyLabel)}||e.textContent.trim()===${JSON.stringify(historyLabel)})`)
+   await wait(() => evaluate('!!(' + activeHistory + ')'), 'Android history did not open')
+   if (tab === 'Immagini') {
+     assert.equal(await evaluate('!!document.querySelector(\'[aria-label="Anteprima: Rimuovi sfondo"]\')'), false, 'The normal image history included a tool result')
+     adb('shell','input','keyevent','4')
+     await wait(() => evaluate('!(' + activeHistory + ')'), 'Back did not close image history')
+   }
+ }
+ const toolRow = 'document.querySelector("[data-creation-history-item]")'
+ await wait(() => evaluate('(' + toolRow + ')?.querySelector("img")?.naturalWidth > 0'), 'Android tool history did not load the thumbnail')
+ await clickExpression('(' + toolRow + ').querySelector(\'[aria-label="Azioni sulla creazione"]\')')
+ await wait(() => evaluate('[...document.querySelectorAll(\'[role="menuitem"]\')].some(e=>e.textContent.trim()==="Elimina dal dispositivo")'), 'Android history actions did not open')
+ await snap('native-image-tool-history')
+ adb('shell', 'input', 'keyevent', '4')
+ await wait(() => evaluate('!!(' + activeHistory + ')&&!!(' + toolRow + ')&&(' + toolRow + ').querySelector(\'[aria-label="Azioni sulla creazione"]\').getAttribute("aria-expanded")!=="true"'), 'Back did not close actions while leaving history open')
+ const imageActions = '(' + toolRow + ').querySelector(\'[aria-label="Azioni sulla creazione"]\')'
+ const deleteAction = '[...document.querySelectorAll(\'[role="menuitem"]\')].find(e=>e.textContent.trim()==="Elimina dal dispositivo")'
+ await clickExpression(imageActions)
+ await clickExpression(deleteAction)
+ const visibleDialog = `[...document.querySelectorAll('[role="dialog"]')].findLast(e=>e.getClientRects().length&&e.checkVisibility({opacityProperty:true,visibilityProperty:true}))`
+ await clickExpression('[...(' + visibleDialog + ').querySelectorAll("button")].find(e=>e.textContent.trim()==="Annulla")')
+ assert.equal(await evaluate('!!(' + toolRow + ')'), true, 'Cancel deleted the Android tool result')
+ await clickExpression(imageActions)
+ await clickExpression(deleteAction)
+ await clickExpression('[...(' + visibleDialog + ').querySelectorAll("button")].find(e=>e.textContent.trim()==="Elimina")')
+ await wait(() => evaluate('!!(' + activeHistory + ')&&!(' + toolRow + ')'), 'Android deletion did not remove the row in place')
+ report.studioHistory = { voice: true, imageToolThumbnail: true, categoryIsolation: true, nativeBack: true, deleteInPlace: true }
  report.passed=true
 }catch(error){report.passed=false;report.error=String(error);try{if(cdp)await snap('failure');if(evaluate)report.body=await evaluate('document.body.innerText');report.logcat=adb('logcat','-d','-t','300').slice(-30000)}catch{}throw error}finally{report.browserErrors=errors;await writeFile(output+'/report.json',JSON.stringify(report,null,2));socket?.close();if(embeddingRequest?.response&&!embeddingRequest.response.writableEnded)embeddingRequest.response.end('{}');server.close()}

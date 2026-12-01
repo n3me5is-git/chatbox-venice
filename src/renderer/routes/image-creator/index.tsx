@@ -75,12 +75,12 @@ import { queryClient } from '@/stores/queryClient'
 import { settingsStore, useSettingsStore } from '@/stores/settingsStore'
 import * as toastActions from '@/stores/toastActions'
 import { getHomeWelcomeCardMode } from '@/utils/homeWelcomeCard'
-import { HISTORY_PANEL_WIDTH } from './-components/constants'
+import { isImageToolRecord } from '@/packages/venice/image-tool-record'
 import { EmptyState } from './-components/EmptyState'
 import { GeneratedImagesGallery } from './-components/GeneratedImagesGallery'
 import { HistoryPanel } from './-components/HistoryPanel'
 import { ImageGenerationErrorTips } from './-components/ImageGenerationErrorTips'
-import { MobileHistoryDrawer, MobileRatioDrawer } from './-components/MobileDrawers'
+import { MobileRatioDrawer } from './-components/MobileDrawers'
 import {
   getHistoryImageModelDisplayName as resolveHistoryImageModelDisplayName,
   getImageModelDisplayName as resolveImageModelDisplayName,
@@ -213,7 +213,7 @@ function InputToolbar({
    Main Page Component
    ============================================ */
 
-function ImageCreatorEmbeddedFrame({ children, right }: { children: React.ReactNode; title?: React.ReactNode; right?: React.ReactNode }) { return <Stack gap="sm" h="75dvh" mih={480}><Group justify="end">{right}</Group>{children}</Stack> }
+function ImageCreatorEmbeddedFrame({ children, right }: { children: React.ReactNode; title?: React.ReactNode; right?: React.ReactNode }) { return <Stack gap="sm" h="100%" mih={0}><Group justify="end">{right}</Group>{children}</Stack> }
 export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onlyVenice?: boolean; embedded?: boolean } = {}) {
   const { t } = useTranslation()
   const isSmallScreen = useIsSmallScreen()
@@ -294,7 +294,9 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
   const { data: currentRecordRaw } = useImageGenerationRecord(currentRecordId)
   const visibleMCP=useTemporaryMCPFilter()
   const visibleRecord=currentRecordRaw?.protection&&!vault.keys.isUnlocked(currentRecordRaw.protection)?lockedImageRecord(currentRecordRaw):currentRecordRaw
-  const currentRecord = !visibleMCP(visibleRecord?.source?.sessionId)||onlyVenice && visibleRecord?.model.provider !== 'venice' ? undefined : visibleRecord
+  const currentRecord = !currentRecordRaw || isImageToolRecord(currentRecordRaw) ||
+    !visibleMCP(visibleRecord?.source?.sessionId) || onlyVenice && visibleRecord?.model.provider !== 'venice'
+    ? undefined : visibleRecord
 
   const {
     data: historyData,
@@ -305,7 +307,7 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
   } = useImageGenerationHistory()
 
   const historyCache = useMemo(() => {
-    return (historyData?.pages.flatMap((page) => page.items) ?? []).filter(record=>visibleMCP(record.source?.sessionId)).filter(record => !onlyVenice || record.model.provider === 'venice').map(record=>record.protection&&!vault.keys.isUnlocked(record.protection)?lockedImageRecord(record):record)
+    return (historyData?.pages.flatMap((page) => page.items) ?? []).filter(record => visibleMCP(record.source?.sessionId) && !isImageToolRecord(record) && (!onlyVenice || record.model.provider === 'venice')).map(record=>record.protection&&!vault.keys.isUnlocked(record.protection)?lockedImageRecord(record):record)
   }, [historyData, onlyVenice, protectionRevision,visibleMCP])
   useEffect(()=>{void queryClient.invalidateQueries({queryKey:[IMAGE_GEN_LIST_QUERY_KEY]});void queryClient.invalidateQueries({queryKey:[IMAGE_GEN_QUERY_KEY]});if(!vault.keys.isUnlocked('app')&&(saveProtected||currentRecordRaw?.protection))setPrompt('')},[protectionRevision])
 
@@ -449,9 +451,9 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
 
   return (
     <Frame title={t('Image Creator')} right={headerRight}>
-      <Flex flex={1} h="100%" className="overflow-hidden relative">
+      <Flex flex={1} mih={0} h="100%" className="overflow-hidden relative">
         {/* Main Content Area */}
-        <Flex direction="column" flex={1} h="100%" className="overflow-hidden relative">
+        <Flex direction="column" flex={1} mih={0} miw={0} h="100%" className="overflow-hidden relative">
           {/* Results Area */}
           <ScrollArea flex={1} mih={160} type="auto" offsetScrollbars={!isSmallScreen}>
             <Box maw={900} mx="auto" py="xl" px="md" className="min-h-full">
@@ -648,43 +650,30 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
           </Box>
         </Flex>
 
-        {/* Desktop History Panel */}
-        {!isSmallScreen && (
-          <HistoryPanel
-            show={showHistory}
-            width={HISTORY_PANEL_WIDTH}
-            historyCache={historyCache}
-            historyLoading={historyLoading}
-            currentRecordId={currentRecord?.id ?? null}
-            getModelDisplayName={(record) => getHistoryImageModelDisplayName(record.model)}
-            hasNextPage={hasNextPage}
-            isFetchingNextPage={isFetchingNextPage}
-            onItemClick={handleHistoryClick}
-            onLoadMore={handleLoadMoreHistory}
-            onNewCreation={handleNewCreation}
-            onClose={() => setShowHistory(false)}
-            onDelete={handleDelete}
-          />
-        )}
+        <HistoryPanel
+          show={isSmallScreen ? showMobileHistory : showHistory}
+          isMobile={isSmallScreen}
+          historyCache={historyCache}
+          historyLoading={historyLoading}
+          currentRecordId={currentRecord?.id ?? null}
+          getModelDisplayName={(record) => getHistoryImageModelDisplayName(record.model)}
+          hasNextPage={hasNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          onItemClick={(record) => {
+            handleHistoryClick(record)
+            if (isSmallScreen) setShowMobileHistory(false)
+          }}
+          onLoadMore={handleLoadMoreHistory}
+          onNewCreation={() => {
+            handleNewCreation()
+            if (isSmallScreen) setShowMobileHistory(false)
+          }}
+          onClose={() => isSmallScreen ? setShowMobileHistory(false) : setShowHistory(false)}
+          onDelete={handleDelete}
+        />
 
-        {/* Mobile Drawers */}
         {isSmallScreen && (
           <>
-            <MobileHistoryDrawer
-              open={showMobileHistory}
-              onOpenChange={setShowMobileHistory}
-              historyCache={historyCache}
-              historyLoading={historyLoading}
-              currentRecordId={currentRecord?.id ?? null}
-              getModelDisplayName={(record) => getHistoryImageModelDisplayName(record.model)}
-              hasNextPage={hasNextPage}
-              isFetchingNextPage={isFetchingNextPage}
-              onItemClick={handleHistoryClick}
-              onLoadMore={handleLoadMoreHistory}
-              onNewCreation={handleNewCreation}
-              onDelete={handleDelete}
-            />
-
             <MobileRatioDrawer
               open={showRatioDrawer}
               onOpenChange={setShowRatioDrawer}

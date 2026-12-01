@@ -9,7 +9,6 @@ import { HistoryItem } from '@/routes/image-creator/-components/HistoryItem'
 import { HistoryPanel } from '@/routes/image-creator/-components/HistoryPanel'
 import { ImageGenerationErrorTips } from '@/routes/image-creator/-components/ImageGenerationErrorTips'
 import {
-  MobileHistoryDrawer,
   MobileModelDrawer,
   MobileRatioDrawer,
 } from '@/routes/image-creator/-components/MobileDrawers'
@@ -189,7 +188,6 @@ export const HistoryPanelStates: StoryObj = {
         <PanelFrame label="Populated">
           <HistoryPanel
             show
-            width={170}
             historyCache={historyRecords}
             historyLoading={false}
             currentRecordId={historyRecords[0].id}
@@ -206,7 +204,6 @@ export const HistoryPanelStates: StoryObj = {
         <PanelFrame label="Loading">
           <HistoryPanel
             show
-            width={170}
             historyCache={[]}
             historyLoading
             currentRecordId={null}
@@ -223,7 +220,6 @@ export const HistoryPanelStates: StoryObj = {
         <PanelFrame label="Collapsed">
           <HistoryPanel
             show={false}
-            width={170}
             historyCache={historyRecords}
             historyLoading={false}
             currentRecordId={null}
@@ -376,9 +372,10 @@ function MobileDrawersFixture() {
       <Text size="sm" c="dimmed">
         Selected model: {selectedModel.provider}/{selectedModel.model}; ratio: {selectedRatio}
       </Text>
-      <MobileHistoryDrawer
-        open
-        onOpenChange={() => undefined}
+      <HistoryPanel
+        show
+        isMobile
+        onClose={() => undefined}
         historyCache={historyRecords}
         historyLoading={false}
         currentRecordId={historyRecords[0].id}
