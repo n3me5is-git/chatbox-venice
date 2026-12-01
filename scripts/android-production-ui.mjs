@@ -216,6 +216,7 @@ try{
  await wait(() => evaluate('!!(' + toolCard + ')'), 'Android did not show a compact processed-image result')
  await wait(() => evaluate('(' + toolCard + ')?.querySelector("img")?.naturalWidth > 0'), 'Android did not show the processed image thumbnail')
  assert.equal(await evaluate('(' + toolCard + ').getBoundingClientRect().height < 180'), true, 'The Android processing result is too large')
+ await waitForVisible(toolCard, 'The Android image tool result did not scroll into view')
  await snap('native-image-tool-result')
  const activeHistory = `[...document.querySelectorAll('[role="dialog"]')].find(e=>e.getClientRects().length&&e.checkVisibility({opacityProperty:true,visibilityProperty:true})&&e.querySelector('[role="heading"],h2')?.textContent.trim()==='Cronologia')`
  for (const [tab, historyLabel] of [['Immagini', 'Cronologia'], ['Strumenti immagine', 'Cronologia']]) {
@@ -235,6 +236,17 @@ try{
  await snap('native-image-tool-history')
  adb('shell', 'input', 'keyevent', '4')
  await wait(() => evaluate('!!(' + activeHistory + ')&&!!(' + toolRow + ')&&(' + toolRow + ').querySelector(\'[aria-label="Azioni sulla creazione"]\').getAttribute("aria-expanded")!=="true"'), 'Back did not close actions while leaving history open')
- report.studioHistory = { voice: true, imageToolThumbnail: true, categoryIsolation: true, nativeBack: true }
+ const imageActions = '(' + toolRow + ').querySelector(\'[aria-label="Azioni sulla creazione"]\')'
+ const deleteAction = '[...document.querySelectorAll(\'[role="menuitem"]\')].find(e=>e.textContent.trim()==="Elimina dal dispositivo")'
+ await clickExpression(imageActions)
+ await clickExpression(deleteAction)
+ const visibleDialog = `[...document.querySelectorAll('[role="dialog"]')].findLast(e=>e.getClientRects().length&&e.checkVisibility({opacityProperty:true,visibilityProperty:true}))`
+ await clickExpression('[...(' + visibleDialog + ').querySelectorAll("button")].find(e=>e.textContent.trim()==="Annulla")')
+ assert.equal(await evaluate('!!(' + toolRow + ')'), true, 'Cancel deleted the Android tool result')
+ await clickExpression(imageActions)
+ await clickExpression(deleteAction)
+ await clickExpression('[...(' + visibleDialog + ').querySelectorAll("button")].find(e=>e.textContent.trim()==="Elimina")')
+ await wait(() => evaluate('!!(' + activeHistory + ')&&!(' + toolRow + ')'), 'Android deletion did not remove the row in place')
+ report.studioHistory = { voice: true, imageToolThumbnail: true, categoryIsolation: true, nativeBack: true, deleteInPlace: true }
  report.passed=true
 }catch(error){report.passed=false;report.error=String(error);try{if(cdp)await snap('failure');if(evaluate)report.body=await evaluate('document.body.innerText');report.logcat=adb('logcat','-d','-t','300').slice(-30000)}catch{}throw error}finally{report.browserErrors=errors;await writeFile(output+'/report.json',JSON.stringify(report,null,2));socket?.close();if(embeddingRequest?.response&&!embeddingRequest.response.writableEnded)embeddingRequest.response.end('{}');server.close()}

@@ -19,7 +19,7 @@ export interface HistoryItemProps {
 }
 
 export function HistoryItem({ record, isActive, isMobile, modelDisplayName, onClick, onDelete, onProtectionChange }: HistoryItemProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [actionsOpened, setActionsOpened] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -98,8 +98,8 @@ export function HistoryItem({ record, isActive, isMobile, modelDisplayName, onCl
         <HistoryThumbnail record={record} />
         <Stack gap={2} className="min-w-0 flex-1">
           <Text size="sm" lineClamp={1} title={name}>{name}</Text>
-          <Text size="xs" c="dimmed" lineClamp={1}>{modelDisplayName}</Text>
-          <Text size="xs" c="dimmed" lineClamp={1}>{new Date(record.createdAt).toLocaleDateString()}</Text>
+          {modelDisplayName !== name && <Text size="xs" c="dimmed" lineClamp={1}>{modelDisplayName}</Text>}
+          <Text size="xs" c="dimmed" lineClamp={1}>{new Date(record.createdAt).toLocaleDateString(i18n.resolvedLanguage)}</Text>
         </Stack>
       </UnstyledButton>
       <Menu

@@ -29,7 +29,7 @@ async function loadThumbnail(key: string, thumbnail: string | undefined, signal:
 
 export function HistoryThumbnail({ record }: { record: ImageGeneration }) {
   const image = record.protection ? undefined : record.generatedImages[0]
-  const storedThumbnail = record.generatedImageThumbnails?.[0]
+  const storedThumbnail = image ? record.generatedImageThumbnails?.[0] : undefined
   const thumbnail = storedThumbnail !== image ? storedThumbnail : undefined
   const { data: url, isError } = useQuery({
     queryKey: ['creation-history-thumbnail', image, thumbnail],

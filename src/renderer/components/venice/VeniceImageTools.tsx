@@ -16,6 +16,8 @@ import { openVeniceDocumentation } from './VeniceModelInfo'
 export function VeniceImageTools({catalog=[],process,hiddenResultId}:{catalog?:MediaCatalogItem[];hiddenResultId?:string;process?:(input:{file:File;operation:ImageOperation;scale?:2|4;creativity?:number;protection?:string;title:string;catalog:MediaCatalogItem[]},signal:AbortSignal)=>Promise<ImageGeneration>}){
  const {i18n}=useTranslation(),[file,setFile]=useState<File|null>(null),[operation,setOperation]=useState<ImageOperation>('background-remove'),[scale,setScale]=useState<2|4>(2),[creativity,setCreativity]=useState(0.01),[protectedOutput,setProtected]=useState(false),[result,setResult]=useState<ImageGeneration|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const [previewOpen,setPreviewOpen]=useState(false)
+ const resultCard=useRef<HTMLDivElement>(null)
+ useEffect(()=>{if(result)resultCard.current?.scrollIntoView({block:'nearest',behavior:'auto'})},[result])
  const controller=useRef<AbortController|null>(null),origin=localFileOrigin(file)
  const [prices,setPrices]=useState(catalog)
  useEffect(()=>{const stop=()=>{controller.current?.abort();setFile(null);setResult(null);setPreviewOpen(false);setError('')};window.addEventListener('chatbox:privacy-lock',stop);return()=>{controller.current?.abort();window.removeEventListener('chatbox:privacy-lock',stop)}},[])
@@ -33,7 +35,7 @@ export function VeniceImageTools({catalog=[],process,hiddenResultId}:{catalog?:M
   {error&&<Alert color="red">{error}</Alert>}
   <Group><Button loading={busy} disabled={!file} onClick={()=>void run()}>{ft(operation==='upscale'?'Confirm and upscale':'Confirm and remove background')}</Button>{busy&&<Button variant="default" onClick={()=>controller.current?.abort()}>{ft('Stop')}</Button>}</Group>
   {result&&result.id!==hiddenResultId&&(
-   <Paper withBorder radius="md" p="sm" data-image-tool-result>
+   <Paper ref={resultCard} withBorder radius="md" p="sm" data-image-tool-result aria-live="polite">
     <Group wrap="wrap" gap="sm">
      <HistoryThumbnail record={result}/>
      <Stack gap={2} style={{flex:1,minWidth:100}}><Text fw={600}>{result.prompt}</Text><Text c="dimmed" size="xs">{ft('Saved in the local media library')}</Text></Stack>
