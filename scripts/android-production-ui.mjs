@@ -21,6 +21,7 @@ const fixtureRequests=[]
 const audioFixture = Buffer.alloc(2044)
 Buffer.from('52494646f407000057415645666d74201000000001000100401f0000803e00000200100064617461d0070000', 'hex').copy(audioFixture)
 let audioQueueRequest
+const toolPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGP4n8bQQAlmGDVg1IBRA4aLAQBXVuUQatgPMQAAAABJRU5ErkJggg==', 'base64')
 const fixtureModels = { data: [
   { id: 'fixture-embedding', type: 'embedding', model_spec: { name: 'Fixture embedding', privacy: 'private' } },
   { id: 'fixture-image', type: 'image', model_spec: { name: 'Fixture Image', privacy: 'private', uncensored: false, constraints: { supportsNegativePrompt: true } } },
@@ -47,6 +48,9 @@ const server = createServer(async (request, response) => {
     requestAt = Date.now()
   } else if (path.endsWith('/api_keys/rate_limits')) {
     response.end(JSON.stringify({ data: { balances: { USD: 0, DIEM: 1.25, BUNDLED_CREDITS: 5 } } }))
+  } else if (path.endsWith('/image/background-remove')) {
+    response.setHeader('Content-Type', 'image/png')
+    response.end(toolPng)
   } else if (path.endsWith('/audio/queue')) {
     audioQueueRequest = JSON.parse(body)
     response.end(JSON.stringify({ model: 'seed-audio-1-0', queue_id: 'android-reference-job', status: 'QUEUED' }))
@@ -198,5 +202,36 @@ try{
  assert.equal(audioQueueRequest.voice, undefined)
  await wait(() => fixtureRequests.some(request => request.path.endsWith('/audio/complete')), 'The simulated reference generation did not finish')
  report.audioReferenceGeneration = true
+ await click('Cronologia')
+ await wait(() => evaluate('[...document.querySelectorAll(\'[role="dialog"]\')].some(e=>e.innerText.includes("@Audio1 Native reference"))'), 'The Android voice history did not show the generation')
+ adb('shell', 'input', 'keyevent', '4')
+ await wait(() => evaluate('![...document.querySelectorAll(\'[role="dialog"]\')].some(e=>e.innerText.includes("@Audio1 Native reference"))'), 'Back did not close the voice history')
+ const studioTab = label => '[...document.querySelectorAll("label")].find(e=>e.textContent.trim()===' + JSON.stringify(label) + ')'
+ await clickExpression(studioTab('Strumenti immagine'))
+ await evaluate(`(async()=>{const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;const ctx=canvas.getContext('2d');ctx.fillStyle='#ff6600';ctx.fillRect(0,0,32,32);const png=await new Promise(r=>canvas.toBlob(r));const transfer=new DataTransfer();transfer.items.add(new File([png],'android-background.png',{type:'image/png'}));const input=document.querySelector('input[type="file"]');input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+ await click('Conferma e rimuovi sfondo')
+ const toolCard = 'document.querySelector("[data-image-tool-result]")'
+ await wait(() => evaluate('!!(' + toolCard + ')'), 'Android did not show a compact processed-image result')
+ await wait(() => evaluate('(' + toolCard + ')?.querySelector("img")?.naturalWidth > 0'), 'Android did not show the processed image thumbnail')
+ assert.equal(await evaluate('(' + toolCard + ').getBoundingClientRect().height < 180'), true, 'The Android processing result is too large')
+ await snap('native-image-tool-result')
+ for (const [tab, historyLabel] of [['Immagini', 'Cronologia'], ['Strumenti immagine', 'Cronologia']]) {
+   await clickExpression(studioTab(tab))
+   await clickExpression(`[...document.querySelectorAll('button')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(historyLabel)}||e.textContent.trim()===${JSON.stringify(historyLabel)})`)
+   await wait(() => evaluate('!!document.querySelector(\'[role="dialog"]\')'), 'Android history did not open')
+   if (tab === 'Immagini') {
+     assert.equal(await evaluate('!!document.querySelector(\'[aria-label="Anteprima: Rimuovi sfondo"]\')'), false, 'The normal image history included a tool result')
+     adb('shell','input','keyevent','4')
+     await wait(() => evaluate('!document.querySelector(\'[role="dialog"]\')'), 'Back did not close image history')
+   }
+ }
+ const toolRow = 'document.querySelector("[data-creation-history-item]")'
+ await wait(() => evaluate('(' + toolRow + ')?.querySelector("img")?.naturalWidth > 0'), 'Android tool history did not load the thumbnail')
+ await clickExpression('(' + toolRow + ').querySelector(\'[aria-label="Azioni sulla creazione"]\')')
+ await wait(() => evaluate('[...document.querySelectorAll(\'[role="menuitem"]\')].some(e=>e.textContent.trim()==="Elimina dal dispositivo")'), 'Android history actions did not open')
+ await snap('native-image-tool-history')
+ adb('shell', 'input', 'keyevent', '4')
+ await wait(() => evaluate('!!(' + toolRow + ')&&!document.querySelector(\'[role="menu"]:not([data-hidden])\')'), 'Back did not close actions while leaving history open')
+ report.studioHistory = { voice: true, imageToolThumbnail: true, categoryIsolation: true, nativeBack: true }
  report.passed=true
 }catch(error){report.passed=false;report.error=String(error);try{if(cdp)await snap('failure');if(evaluate)report.body=await evaluate('document.body.innerText');report.logcat=adb('logcat','-d','-t','300').slice(-30000)}catch{}throw error}finally{report.browserErrors=errors;await writeFile(output+'/report.json',JSON.stringify(report,null,2));socket?.close();if(embeddingRequest?.response&&!embeddingRequest.response.writableEnded)embeddingRequest.response.end('{}');server.close()}

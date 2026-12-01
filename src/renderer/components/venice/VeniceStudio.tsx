@@ -1,5 +1,7 @@
 import {useTemporaryMCPFilter} from '@/packages/local-mcp/useTemporaryFilter'
 import { ProtectedPreviewGate } from '@/components/security/ProtectedPreviewGate'
+import { CreationHistory, HistoryScrollArea } from '@/components/common/CreationHistory'
+import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { VeniceModelSelect } from './VeniceModelSelect'
 import { VeniceSettingSelect } from './VeniceSettingSelect'
 import { videoFileDuration } from '@/packages/video-file'
@@ -21,8 +23,8 @@ import { TopazVideoFields } from './TopazVideoFields'
 import { topazVideoControls, topazVideoOptions } from '@shared/providers/definitions/models/venice/topaz-video'
 import { supportsElevenLabsLibrary, type PublicVoice } from '@shared/providers/definitions/models/venice/voice-library'
 import { acceptsVideoMedia, audioQueueCapabilities, supportsMediaKind, musicDuration, musicOptions, videoInputs, videoWorkflows, videoWorkflowRequest, videoReferenceLimits, seedanceReferenceModel, type VideoWorkflow } from '@shared/providers/definitions/models/venice/media-capabilities'
-import { Accordion, Alert, Badge, Button, Checkbox, Code, Group, Loader, NumberInput, Paper, SegmentedControl, Select, ScrollArea, SimpleGrid, Slider, Stack, Text, Textarea, TextInput, ThemeIcon, Title } from '@mantine/core'
-import { IconMicrophone, IconMusic, IconPlayerPlay, IconRefresh, IconVideo, IconWaveSine } from '@tabler/icons-react'
+import { Accordion, Alert, Badge, Box, Button, Checkbox, Code, Flex, Group, Loader, NumberInput, Paper, SegmentedControl, Select, ScrollArea, SimpleGrid, Slider, Stack, Text, Textarea, TextInput, ThemeIcon, Title } from '@mantine/core'
+import { IconHistory, IconMicrophone, IconMusic, IconPlayerPlay, IconRefresh, IconVideo, IconWaveSine } from '@tabler/icons-react'
 import { useEffect,useMemo,useRef, useState,useSyncExternalStore } from 'react'
 import { audioReferenceURLs, voiceFileDuration,validateVoiceDuration } from '@/packages/voice-file'
 import { installedVaultFor } from '@/packages/vault/runtime'
@@ -53,7 +55,10 @@ async function imageDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error(ft("Unable to read the image"))); reader.readAsDataURL(file) })
 }
 export function VeniceStudio({ service, options, openSettings, initialKind, hideTabs }: { service: Service; options: VeniceOptions; openSettings?: () => void; initialKind?: MediaKind; hideTabs?: boolean }) {
-  const {i18n} = useTranslation()
+  const {i18n,t} = useTranslation()
+  const mobile = useIsSmallScreen()
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const closeHistory = () => { setHistoryOpen(false); setLibrarySection('public'); setOpenRecordId(null) }
   const vault=installedVaultFor(platform);const privacyRevision=useSyncExternalStore(vault?.keys.subscribe||noSubscribe,vault?.keys.snapshot||zero,zero)
   const [saveProtected,setSaveProtected]=useState(false);const [librarySection,setLibrarySection]=useState('public')
   const [kind, setKind] = useState<MediaKind>(() => initialKind || (options.audioEnabled ? 'speech' : options.videoEnabled ? 'video' : options.musicEnabled ? 'music' : 'speech'))
@@ -165,8 +170,15 @@ export function VeniceStudio({ service, options, openSettings, initialKind, hide
   const visibleMCP=useTemporaryMCPFilter()
   const visibleCreations=records.filter(record=>visibleMCP(record.sessionId)).filter(record=>record.kind===kind).filter(record=>librarySection==='protected'?!!record.protection:!record.protection).map(record=>record.protection&&!vault?.keys.isUnlocked(record.protection)?lockedMediaRecord(record):record)
   const KindIcon = icons[kind]
-  return <Stack className="feature-panel" p={{ base: 'sm', sm: 'lg' }} maw={1000} mx="auto" style={{ width: '100%' }}>
-    <Group justify="space-between" gap="sm"><Group gap="sm"><ThemeIcon size={44} radius="xl" variant="light"><KindIcon size={25} /></ThemeIcon><Stack gap={2}><Title order={2}>{ft("Create with Venice")}</Title><Text size="sm" c="dimmed">{ft("Voice, video, music and sound effects in one place.")}</Text></Stack></Group>{openSettings && <Button variant="subtle" size="xs" onClick={openSettings}>{ft("Settings")}</Button>}</Group>
+  const historySection = (inPanel: boolean) => <Stack gap="sm" p={inPanel ? 'xs' : 0}>
+    {!inPanel && <Group justify="space-between" mt="sm"><Title order={3}>{ft("Your creations")}</Title><Badge variant="light">{ft("Saved on device")}</Badge></Group>}
+    {(!hideTabs || inPanel) && vault && <SegmentedControl aria-label={ft('Creation history protection')} value={librarySection} onChange={value=>{setLibrarySection(value);setOpenRecordId(null);setVisibleRecords(20)}} data={[{value:'public',label:ft('Public')},{value:'protected',label:ft('Protected')}]}/>}
+    {!visibleCreations.length && <Paper withBorder p={inPanel ? 'sm' : 'xl'} radius="lg"><Stack align="center" gap="xs"><ThemeIcon size={48} variant="light" radius="xl"><KindIcon /></ThemeIcon><Text fw={500} ta="center">{ft("Your first creation is waiting")}</Text><Text size="sm" c="dimmed" ta="center">{ft("Your results will appear here. Play, export or delete them whenever you want.")}</Text></Stack></Paper>}
+    {visibleCreations.slice(0, hideTabs && !inPanel ? 1 : visibleRecords).map(record => <ProtectedPreviewGate key={record.id} scope={record.protection}><MediaResult record={record} opened={record.id===openRecordId} onToggle={()=>setOpenRecordId(current=>current===record.id?null:record.id)} modelName={catalog.find(model => model.id === record.model)?.model_spec?.name || readableName(record.model)} service={service} enabled={mediaEnabled(record.kind, options)} run={run} onProtectionChange={vault?async scope=>{await vault.media.setProtection(record.id,scope);vault.keys.refresh()}:undefined}/></ProtectedPreviewGate>)}
+    {(!hideTabs || inPanel) && visibleRecords < visibleCreations.length && <Button variant="subtle" onClick={()=>setVisibleRecords(count=>count+20)}>{ft("Show more creations")}</Button>}
+  </Stack>
+  const main = <Stack className="feature-panel" p={{ base: 'sm', sm: 'lg' }} maw={1000} mx="auto" style={{ width: '100%' }}>
+    <Group justify="space-between" gap="sm"><Group gap="sm"><ThemeIcon size={44} radius="xl" variant="light"><KindIcon size={25} /></ThemeIcon><Stack gap={2}><Title order={2}>{ft("Create with Venice")}</Title><Text size="sm" c="dimmed">{ft("Voice, video, music and sound effects in one place.")}</Text></Stack></Group><Group gap="xs">{openSettings && <Button variant="subtle" size="xs" onClick={openSettings}>{ft("Settings")}</Button>}{hideTabs && <Button variant="light" leftSection={<IconHistory size={17}/>} aria-expanded={historyOpen} onClick={() => historyOpen ? closeHistory() : setHistoryOpen(true)}>{t('History')}</Button>}</Group></Group>
     {!hideTabs && <ScrollArea type="auto"><SegmentedControl aria-label={ft("Content type")} value={kind} data={Object.entries(names).map(([value, label]) => ({ value, label:ft(label) }))} onChange={value => { setKind(value as MediaKind); setModel(''); setExtra(''); setError(''); clearVideoMedia(); setAudioReferences([]) }} /></ScrollArea>}
     {!enabled && <Alert color="yellow" title={ft("This feature is disabled")}>{ft("Enable it in Venice settings to get started. Saved content stays here.")}{openSettings && <Button mt="xs" size="xs" variant="light" onClick={openSettings}>{ft("Open settings")}</Button>}</Alert>}
     {error && <Alert color="red" role="alert" title={ft("Something went wrong")}>{ft(friendlyMediaError(error))}<GenerationFailureReason error={error}/></Alert>}
@@ -259,13 +271,16 @@ export function VeniceStudio({ service, options, openSettings, initialKind, hide
       {missingVideoSource&&<Text size="sm" c="dimmed">{ft('Add the required source media before generating.')}</Text>}
       <Group justify="space-between"><Text size="xs" c="dimmed" maw={480}>{ft("Content is sent to Venice and saved on this device. Generation may incur a cost.")}</Text><Group>{(['video', 'music', 'sound-effects','voice-conversion'].includes(kind)||kind==='speech'&&selected?.type==='music') && <Button variant="default" disabled={!enabled || !model || unavailableModel || busy || enhancement&&!sourceVideo || kind==='voice-conversion'&&!file || (kind === 'video' && !enhancement && !duration)} onClick={() => void run(async () => setQuote(quoteLabel(await service.quote(await input(false)), i18n.resolvedLanguage || i18n.language || "en")))}>{ft("Show cost")}</Button>}<Button disabled={!ready || busy || (kind === 'video' && !enhancement && !duration)} loading={busy} onClick={() => void run(async () => { await service.start(await input()) })}>{ft(enhancement ? "Enhance video" : actions[kind])}</Button></Group></Group>
     </Stack></Paper>
-    <Group justify="space-between" mt="sm"><Title order={3}>{ft("Your creations")}</Title><Badge variant="light">{ft("Saved on device")}</Badge></Group>
-    {vault&&<SegmentedControl aria-label={ft('Creation history protection')} value={librarySection} onChange={value=>{setLibrarySection(value);setOpenRecordId(null);setVisibleRecords(20)}} data={[{value:'public',label:ft('Public')},{value:'protected',label:ft('Protected')}]}/>}
-    {!visibleCreations.length && <Paper withBorder p="xl" radius="lg"><Stack align="center" gap="xs"><ThemeIcon size={48} variant="light" radius="xl"><KindIcon /></ThemeIcon><Text fw={500}>{ft("Your first creation is waiting")}</Text><Text size="sm" c="dimmed" ta="center">{ft("Your results will appear here. Play, export or delete them whenever you want.")}</Text></Stack></Paper>}
-    {visibleCreations.slice(0,visibleRecords).map(record => <ProtectedPreviewGate key={record.id} scope={record.protection}><MediaResult record={record} opened={record.id===openRecordId} onToggle={()=>setOpenRecordId(current=>current===record.id?null:record.id)} modelName={catalog.find(model => model.id === record.model)?.model_spec?.name || readableName(record.model)} service={service} enabled={mediaEnabled(record.kind, options)} run={run} onProtectionChange={vault?async scope=>{await vault.media.setProtection(record.id,scope);vault.keys.refresh()}:undefined}/></ProtectedPreviewGate>)}
-    {visibleRecords < visibleCreations.length && <Button variant="subtle" onClick={()=>setVisibleRecords(count=>count+20)}>{ft("Show more creations")}</Button>}
+    {(!hideTabs || !historyOpen) && historySection(false)}
     <Text size="xs" c="dimmed">{ft("Audio, video and music do not use E2EE. Stopping the wait may not cancel the job or its cost on Venice.")}</Text>
   </Stack>
+  if (!hideTabs) return main
+  return <Flex className="h-full min-h-0 overflow-hidden">
+    <Box flex={1} mih={0} miw={0} className="flex flex-col"><HistoryScrollArea>{main}</HistoryScrollArea></Box>
+    <CreationHistory opened={historyOpen} mobile={mobile} onClose={closeHistory}>
+      <HistoryScrollArea>{historySection(true)}</HistoryScrollArea>
+    </CreationHistory>
+  </Flex>
 }
 function MediaResult({ record, modelName, service, enabled, run, opened, onToggle,onProtectionChange }: { onProtectionChange?:(scope?:string)=>Promise<void>;opened:boolean; onToggle:()=>void; record: MediaRecord; modelName: string; service: Service; enabled: boolean; run: (work: () => Promise<unknown>) => Promise<void> }) {
   const {i18n}=useTranslation()

@@ -6,6 +6,7 @@ import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import { translationResources } from '@chatbox/i18n'
 import { markLocalFile } from '@/packages/local-file-origin'
+vi.mock('@/routes/image-creator/-components/HistoryThumbnail',()=>({HistoryThumbnail:()=> <div data-testid="compact-result-thumbnail" />}))
 const unlock=vi.hoisted(()=>vi.fn().mockResolvedValue(true))
 vi.mock('@/components/security/requestUnlock',()=>({requestProtectedAccess:unlock}))
 vi.mock('@/components/Image',()=>({ImageInStorage:({storageKey}:{storageKey:string})=><div data-testid="image-preview">{storageKey}</div>}))
@@ -22,6 +23,9 @@ it('starts only after explicit confirmation and displays a saved output',async()
  const button=screen.getByRole('button',{name:'Confirm and remove background'}) as HTMLButtonElement;expect(button.disabled).toBe(true)
  fireEvent.change(screen.getByLabelText('Source image',{selector:'input'}),{target:{files:[new File(['image'],'source.png',{type:'image/png'})]}})
  expect(process).not.toHaveBeenCalled();fireEvent.click(button)
+ await screen.findByTestId('compact-result-thumbnail')
+ expect(screen.queryByTestId('image-preview')).toBeNull()
+ fireEvent.click(screen.getByRole('button',{name:'Open preview'}))
  await waitFor(()=>expect(screen.getByTestId('image-preview').textContent).toBe('saved-image'))
  expect(process).toHaveBeenCalledTimes(1);expect(process.mock.calls[0][0]).toMatchObject({operation:'background-remove',protection:undefined})
 })
@@ -53,6 +57,7 @@ it('inherits a protected source scope and asks to unlock it before processing',a
  const file=markLocalFile(new File(['image'],'private.png',{type:'image/png'}),{scope:'project:dedicated',key:'source'})
  fireEvent.change(screen.getByLabelText('Source image',{selector:'input'}),{target:{files:[file]}});fireEvent.click(screen.getByRole('button',{name:'Confirm and remove background'}))
  await waitFor(()=>expect(process).toHaveBeenCalledTimes(1));expect(unlock).toHaveBeenCalledWith('project:dedicated');expect(process.mock.calls[0][0].protection).toBe('project:dedicated')
+ fireEvent.click(await screen.findByRole('button',{name:'Open preview'}))
  expect((await screen.findByTestId('scope')).textContent).toContain('project:dedicated')
 })
 it('shows upscale prices and keeps a failed paid action at one attempt',async()=>{

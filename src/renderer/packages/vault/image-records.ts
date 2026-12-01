@@ -1,11 +1,12 @@
 import type { ImageGeneration } from '@shared/types'
+import { isImageToolRecord, LOCKED_IMAGE_TOOL_MODEL } from '@/packages/venice/image-tool-record'
 import type { ImageGenerationStorage } from '@/storage/ImageGenerationStorage'
 import type { VaultRuntime } from './runtime'
 import { VaultJsonRecords } from './json-records'
 import { VaultLockedError } from './chunk-store'
 import type { AssetHeader } from './chunk-store'
 const alias=(id:string)=>`vault-image-record-${id}`
-export function lockedImageRecord(record:ImageGeneration):ImageGeneration{return {id:record.id,createdAt:record.createdAt,protection:record.protection,protectedRecord:true,source:record.source,prompt:'',referenceImages:[],generatedImages:[],model:{provider:record.model.provider,modelId:''},status:'done'}}
+export function lockedImageRecord(record:ImageGeneration):ImageGeneration{return {id:record.id,createdAt:record.createdAt,protection:record.protection,protectedRecord:true,source:record.source,prompt:'',referenceImages:[],generatedImages:[],model:{provider:record.model.provider,modelId:isImageToolRecord(record)?LOCKED_IMAGE_TOOL_MODEL:''},status:'done'}}
 export class ProtectedImageRecords implements ImageGenerationStorage {
   private readonly records:VaultJsonRecords;private tail:Promise<unknown>=Promise.resolve()
   constructor(readonly original:ImageGenerationStorage,private readonly vault:VaultRuntime){this.records=new VaultJsonRecords(vault.assets)}
@@ -14,7 +15,7 @@ export class ProtectedImageRecords implements ImageGenerationStorage {
   private async raw(id:string){let record=await this.original.getById(id)
     // Older Android storage dropped scope fields but retained the encrypted metadata.
     // Recover the pointer from its header without decrypting or publishing the content.
-    if(record&&!record.protection&&!record.prompt&&!record.model.modelId&&!record.generatedImages.length){const header=await this.vault.assets.header(alias(id));if(header&&header.scope!=='public'){record={...record,protection:header.scope,protectedRecord:true};await this.original.update(id,{protection:header.scope,protectedRecord:true})}}
+    if(record&&!record.protection&&!record.prompt&&(!record.model.modelId||record.model.modelId===LOCKED_IMAGE_TOOL_MODEL)&&!record.generatedImages.length){const header=await this.vault.assets.header(alias(id));if(header&&header.scope!=='public'){record={...record,protection:header.scope,protectedRecord:true};await this.original.update(id,{protection:header.scope,protectedRecord:true})}}
     return record
   }
   async getById(id:string){const record=await this.raw(id);if(!record?.protection)return record;if(!this.vault.keys.isUnlocked(record.protection))return lockedImageRecord(record);const full=await this.records.get<ImageGeneration>(alias(id));if(!full)throw new Error('Protected image metadata is missing');return full}

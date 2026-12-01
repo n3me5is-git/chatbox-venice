@@ -8,6 +8,7 @@ export type ImageOperation='background-remove'|'upscale'
 export interface ImageProcessingStore {
  ensure(scope:string):Promise<void>;create(record:ImageGeneration):Promise<void>;update(id:string,patch:Partial<ImageGeneration>):Promise<unknown>;
  save(record:ImageGeneration,response:Response,mime:string,signal:AbortSignal):Promise<string>
+ createThumbnail?(key:string,signal:AbortSignal):Promise<string|undefined>
 }
 export async function processVeniceImage(input:{file:File;operation:ImageOperation;scale?:2|4;creativity?:number;protection?:string;title:string;source?:ImageGeneration['source'];metadata?:Record<string,unknown>},configuration:{apiKey:string;apiHost?:string;options:VeniceOptions},store:ImageProcessingStore,request:RequestAdapter['apiRequest'],signal:AbortSignal):Promise<ImageGeneration>{
  signal.throwIfAborted();assertVeniceEnabled(configuration.options)
@@ -31,6 +32,9 @@ export async function processVeniceImage(input:{file:File;operation:ImageOperati
   const mime=(response.headers.get('content-type')||'').split(';')[0].toLowerCase()
   if(!['image/png','image/webp','image/jpeg'].includes(mime)||input.operation==='background-remove'&&mime!=='image/png'){await response.body?.cancel();throw Error('Venice returned an unexpected image type')}
   const key=await store.save(record,response,mime,signal);signal.throwIfAborted()
-  const done={...record,generatedImages:[key],status:'done' as const};await store.update(record.id,{generatedImages:[key],status:'done'});return done
+  const thumbnail=await store.createThumbnail?.(key,signal).catch(()=>undefined)
+  const patch={generatedImages:[key],generatedImageThumbnails:thumbnail?[thumbnail]:undefined,status:'done' as const}
+  await store.update(record.id,patch)
+  return {...record,...patch}
  }catch(error){await store.update(record.id,{status:'error',error:error instanceof Error?error.message:String(error)}).catch(()=>{});throw error}
 }

@@ -5,6 +5,7 @@ import {ProjectProtectionMode} from '../../src/renderer/components/security/Proj
 import {ImagePromptField} from '../../src/renderer/components/venice/ImagePromptField'
 import {VeniceModelSelect} from '../../src/renderer/components/venice/VeniceModelSelect'
 import {VeniceModelInfo} from '../../src/renderer/components/venice/VeniceModelInfo'
+import {CreationHistory} from '../../src/renderer/components/common/CreationHistory'
 import {HistoryItem} from '../../src/renderer/routes/image-creator/-components/HistoryItem'
 import {LocalMediaBrowser} from '../../src/renderer/components/local-library/LocalMediaBrowser'
 import {closeTopSurface} from '../../src/renderer/packages/overlay-back'
@@ -21,6 +22,18 @@ export async function seedLibrary(){
  await vault.assets.put(dataUrlBytes(canvas.toDataURL('image/png')),{name:'Local orange landscape',mime:'image/png',kind:'image'},'public','review-image')
  await vault.assets.put(dataUrlBytes('data:audio/wav;base64,UklGRg=='),{name:'Local music sample',mime:'audio/wav',kind:'audio',sourceId:'music-record'},'public','review-music')
  vault.keys.lock('app')
+}
+export function DesktopHistorySimulation() {
+ const [open, setOpen] = useState(false)
+ const [deleted, setDeleted] = useState(false)
+ return <><Button onClick={() => setOpen(true)}>Test desktop creation history</Button>
+  {open && <div style={{display:'flex',height:400,width:'100%'}} data-desktop-history-fixture>
+   <div style={{flex:1}} />
+   <CreationHistory opened onClose={() => setOpen(false)}>
+    {!deleted && <HistoryItem record={{id:'desktop-fixture',createdAt:1,prompt:'Stable thumbnail',model:{provider:'venice',modelId:'image'},referenceImages:[],generatedImages:[],status:'done'}} isActive={false} modelDisplayName="Venice image" onClick={()=>{}} onDelete={()=>setDeleted(true)}/>}
+   </CreationHistory>
+  </div>}
+ </>
 }
 export function MobileReviewSimulation(){
  const [opened,setOpened]=useState(false),[mode,setMode]=useState('none'),[model,setModel]=useState<string|null>('private-secure'),[prompt,setPrompt]=useState(''),[library,setLibrary]=useState(false)
