@@ -1,9 +1,12 @@
+import { Capacitor } from '@capacitor/core'
+import { Keyboard } from '@capacitor/keyboard'
 import { ActionIcon, Alert, Badge, Button, Checkbox, Code, CopyButton, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core'
 import { useLocalStorage } from '@mantine/hooks'
 import { IconCopy, IconPlayerPlay, IconSearch, IconStar } from '@tabler/icons-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdaptiveModal } from '@/components/common/AdaptiveModal'
+import { useIsSmallScreen } from '@/hooks/useScreenChange'
 import { forkT as ft } from '@/i18n/fork'
 import { fetchPublicVoicePreview, fetchVoiceLibraryLanguages, publicVoicePreviewUrl, searchFavoriteVoices, searchPublicVoices, type PublicVoice,
   type VoiceLibraryCache, type VoiceLibraryFilters, voiceUseCases } from '@shared/providers/definitions/models/venice/voice-library'
@@ -41,6 +44,7 @@ function VoicePreview({ id, url }: { id: string; url: string }) {
 
 export default function ElevenLabsVoiceLibrary({ onChoose, onClose }: { onChoose: (voice: PublicVoice) => void; onClose: () => void }) {
   const { i18n } = useTranslation()
+  const isSmallScreen = useIsSmallScreen()
   const locale = i18n.resolvedLanguage || 'en'
   const names = useMemo(() => new Intl.DisplayNames(locale, { type: 'language' }), [locale])
   const number = useMemo(() => new Intl.NumberFormat(locale), [locale])
@@ -66,6 +70,7 @@ export default function ElevenLabsVoiceLibrary({ onChoose, onClose }: { onChoose
   const pageSize = Number(pageSizes.includes(savedPageSize) ? savedPageSize : '12')
   const cache = useRef<VoiceLibraryCache>({})
   const resultsHeading = useRef<HTMLDivElement>(null)
+  const filterForm = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -109,6 +114,12 @@ export default function ElevenLabsVoiceLibrary({ onChoose, onClose }: { onChoose
     setPlaying(undefined)
     setFilters(current => ({ ...current, ...update, query, page: 1 }))
   }
+  const finishTyping = () => {
+    if (!isSmallScreen) return
+    const active = document.activeElement
+    if (active instanceof HTMLInputElement && filterForm.current?.contains(active)) active.blur()
+    if (Capacitor.isNativePlatform()) void Keyboard.hide().catch(() => {})
+  }
   const movePage = (target: number) => {
     setPlaying(undefined)
     setFilters(current => ({ ...current, page: target }))
@@ -129,7 +140,7 @@ export default function ElevenLabsVoiceLibrary({ onChoose, onClose }: { onChoose
   return <AdaptiveModal opened onClose={onClose} size="xl" title={ft('ElevenLabs voice library')}>
     <Stack gap="md">
       <SegmentedControl value={tab} onChange={value => { setTab(value); updateFilters() }} data={[{ value: 'library', label: ft('Public voices') }, { value: 'favorites', label: ft('Favorite voices') }]} />
-      <form onSubmit={event => { event.preventDefault(); updateFilters() }}>
+      <form ref={filterForm} onSubmit={event => { event.preventDefault(); updateFilters(); finishTyping() }}>
         <Stack gap="sm">
           <TextInput label={ft('Search voices')} placeholder={ft('Name, ID, style or use case')} maxLength={120}
             leftSection={<IconSearch size={16} />} value={query} onChange={event => setQuery(event.currentTarget.value)} />
@@ -146,8 +157,11 @@ export default function ElevenLabsVoiceLibrary({ onChoose, onClose }: { onChoose
           <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
             <Select label={ft('Voice language')} comboboxProps={comboboxProps} clearable searchable data={languageOptions}
               placeholder={ft('All languages')} value={filters.language ?? null}
-              onChange={value => updateFilters({ language: value ?? undefined,
-                additionalLanguage: value && value !== filters.additionalLanguage ? filters.additionalLanguage : undefined })} />
+              onChange={value => {
+                updateFilters({ language: value ?? undefined,
+                  additionalLanguage: value && value !== filters.additionalLanguage ? filters.additionalLanguage : undefined })
+                finishTyping()
+              }} />
             <Select label={ft('Voice gender')} comboboxProps={comboboxProps} clearable data={options(genders)}
               placeholder={ft('All genders')} value={filters.gender ?? null}
               onChange={value => updateFilters({ gender: (value ?? undefined) as VoiceLibraryFilters['gender'] })} />
@@ -163,7 +177,7 @@ export default function ElevenLabsVoiceLibrary({ onChoose, onClose }: { onChoose
               onChange={event => updateFilters({ primaryOnly: event.currentTarget.checked })} />
             <Select label={ft('Also listed in')} placeholder={ft('Any language')} comboboxProps={comboboxProps}
               data={languageOptions.filter(option => option.value !== filters.language)} clearable searchable value={filters.additionalLanguage ?? null}
-              onChange={value => updateFilters({ additionalLanguage: value ?? undefined })} />
+              onChange={value => { updateFilters({ additionalLanguage: value ?? undefined }); finishTyping() }} />
           </SimpleGrid>}
           <Group gap="xs">
             <Button type="submit" size="xs" leftSection={<IconSearch size={16} />}>{ft('Search voices')}</Button>

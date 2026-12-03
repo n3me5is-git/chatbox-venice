@@ -274,6 +274,7 @@ try{
    };
  })()`)
  await click('Esplora le voci ElevenLabs')
+ const voiceViewport = await evaluate('window.visualViewport.height')
  const voiceDialog = `[...document.querySelectorAll('[role="dialog"]')].findLast(e=>e.textContent.includes('Libreria voci ElevenLabs'))`
  const voiceCount = text => evaluate(`(${voiceDialog})?.querySelector('[role="status"]')?.textContent.includes(${JSON.stringify(text)})`)
  await clickExpression(labeled('Lingua della voce'))
@@ -287,6 +288,8 @@ try{
  await clickExpression(labeled('Presente anche in'))
  await clickExpression(option('Spagnolo'))
  await wait(() => voiceCount('1 voce trovata'), 'The Android second-language filter did not keep the matching voice')
+ await wait(() => evaluate(`document.activeElement !== (${labeled('Presente anche in')}) && window.visualViewport.height >= ${voiceViewport - 24}`), 'The keyboard did not close after selecting a language')
+ await evaluate(`(${voiceDialog}).querySelector('[role="status"]').scrollIntoView({block:'center',behavior:'instant'})`)
  await snap('native-studio-voice-library-it')
  await click('Usa questa voce')
  await wait(() => evaluate(`!(${voiceDialog}) && [...document.querySelectorAll('input')].some(e=>e.value==='voiceFixture00000001')`), 'The Android picker did not transfer the selected voice ID')
