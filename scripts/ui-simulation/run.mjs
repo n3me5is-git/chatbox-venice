@@ -244,6 +244,38 @@ try {
     await click(`(${upload}).parentElement.querySelector('button[aria-label="Clear selection"]')`)
     await cdp('Page.setInterceptFileChooserDialog', { enabled: false })
   }
+  for (const [width, height, mobile] of [[1440, 1100, false], [360, 800, true]]) {
+    await viewport(width, height, mobile)
+    const option = text => `[...document.querySelectorAll('[role="option"]')].findLast(e=>e.offsetHeight&&e.textContent.trim().includes(${JSON.stringify(text)}))`
+    const voiceDialog = `[...document.querySelectorAll('[role="dialog"]')].findLast(e=>e.textContent.includes('ElevenLabs voice library'))`
+    const count = text => evaluate(`(${voiceDialog})?.querySelector('[role="status"]')?.textContent.includes(${JSON.stringify(text)})`)
+    if (!await evaluate(`!!(${byText('Browse ElevenLabs voices')})`)) {
+      await click(byLabel('Model'))
+      await click(option('ElevenLabs V4'))
+    }
+    await click(byText('Browse ElevenLabs voices'))
+    await click(byLabel('Voice language'))
+    await click(option('Italian'))
+    await wait(() => count('13 voices found'), 'First-language voice count did not match')
+    assert.equal(await evaluate(`(${byLabel('Only voices with this language listed first')}).checked`), true)
+    assert.equal(await evaluate(`(${voiceDialog}).textContent.includes('English voice')`), false)
+    await click(byText('Next page'))
+    await wait(() => count('13–13'), 'Final voice page did not agree with the total')
+    await click(byLabel('Only voices with this language listed first'))
+    await wait(() => count('14 voices found'), 'First-language setting could not be disabled')
+    await click(byLabel('Only voices with this language listed first'))
+    await click(byLabel('Also listed in'))
+    await click(option('Spanish'))
+    await wait(() => count('1 voice found'), 'Second-language filter did not reduce the count')
+    await fill('Search voices', 'narrazione calda')
+    await wait(() => evaluate(`window.__voiceSearchQuery === 'narration' && (${voiceDialog})?.textContent.includes('Italian voice 1')`), 'Natural-language voice query did not match')
+    await click(byText('Play voice preview'))
+    await wait(() => evaluate(`(${voiceDialog}).querySelector('audio')?.duration > 0`), 'Public voice preview did not decode')
+    assert.equal(await evaluate(`(${voiceDialog}).scrollWidth <= (${voiceDialog}).clientWidth`), true)
+    await writeFile(path.join(output, `studio-voice-picker-${width}.png`), Buffer.from((await cdp('Page.captureScreenshot', { captureBeyondViewport: false })).data, 'base64'))
+    await click(byText('Use this voice'))
+    await wait(() => evaluate(`(${byLabel('Custom voice ID')})?.value === 'voiceFixture00000001'`), 'Selected voice did not reach Studio')
+  }
   await viewport(412, 915, true)
   const pages=auditPages(cdp,{exceptions,requests});try{await runMobilePages({cdp,evaluate,click,wait,output,openPage:pages.open,onStep:value=>{lastAction=value}})}finally{await pages.close()}
   assert.deepEqual(exceptions, [], 'Browser exceptions')
