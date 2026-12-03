@@ -28,6 +28,7 @@ const fixtureModels = { data: [
   { id: 'fixture-image-edit', type: 'inpaint', model_spec: { name: 'Fixture Image Edit', privacy: 'private', uncensored: false, constraints: { maxInputImages: 1 } } },
   { id: 'fixture-multi-edit', type: 'inpaint', model_spec: { name: 'Fixture Multi Edit', privacy: 'anonymized', uncensored: false, constraints: { maxInputImages: 3 } } },
   { id: 'seed-audio-1-0', type: 'music', model_spec: { name: 'Seed Audio 1.0', supports_reference_audios: true, max_reference_audios: 3, voices: ['Describe in prompt', 'Tim'] } },
+  { id: 'tts-elevenlabs-v4', type: 'tts', model_spec: { name: 'ElevenLabs V4', voices: ['Rachel'], supports_custom_voice_id: true } },
 ] }
 const server = createServer(async (request, response) => {
   fixtureRequests.push({ method: request.method, path: request.url })
@@ -181,7 +182,13 @@ try{
  await clickExpression('[...document.querySelectorAll("label")].find(e=>e.textContent.trim()==="Voce")')
  await wait(() => evaluate('!!document.querySelector(\'input[type="file"][accept="audio/*"]\') || [...document.querySelectorAll("button")].some(e=>e.textContent.trim()==="Carica modelli")'), 'Voice composer did not open')
  if (await evaluate('[...document.querySelectorAll("button")].some(e=>e.textContent.trim()==="Carica modelli")')) await click('Carica modelli')
+ const labeled = label => `document.getElementById([...document.querySelectorAll('label')].findLast(e=>e.textContent.trim()===${JSON.stringify(label)})?.htmlFor)`
+ const option = label => `[...document.querySelectorAll('[role="option"]')].findLast(e=>e.offsetHeight&&e.textContent.includes(${JSON.stringify(label)}))`
  const referenceInput = 'document.querySelector(\'input[type="file"][accept="audio/*"]\')'
+ if (!await evaluate('!!(' + referenceInput + ')')) {
+   await clickExpression(labeled('Modello'))
+   await clickExpression(option('Seed Audio 1.0'))
+ }
  await wait(() => evaluate('!!(' + referenceInput + ')'), 'Seed Audio reference input did not appear')
  await clickExpression('(' + referenceInput + ').parentElement.querySelector("button")')
  await wait(() => evaluate('document.body.innerText.includes("Da questo dispositivo") && document.body.innerText.includes("Dalla libreria locale")'), 'Android did not offer both audio upload sources')
@@ -248,5 +255,41 @@ try{
  await clickExpression('[...(' + visibleDialog + ').querySelectorAll("button")].find(e=>e.textContent.trim()==="Elimina")')
  await wait(() => evaluate('!!(' + activeHistory + ')&&!(' + toolRow + ')'), 'Android deletion did not remove the row in place')
  report.studioHistory = { voice: true, imageToolThumbnail: true, categoryIsolation: true, nativeBack: true, deleteInPlace: true }
+ report.stage = 'ElevenLabs voice picker'
+ adb('shell', 'input', 'keyevent', '4')
+ await wait(() => evaluate('!(' + activeHistory + ')'), 'Android Back did not close the tool history')
+ await clickExpression(studioTab('Voce'))
+ await clickExpression(labeled('Modello'))
+ await clickExpression(option('ElevenLabs V4'))
+ await evaluate(`(() => {
+   const original = window.fetch.bind(window);
+   window.fetch = (input, init) => {
+     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+     if (url.origin !== 'https://api.apimodels.app') return original(input, init);
+     if (url.pathname.endsWith('/manifest')) return Promise.resolve(Response.json({data:{providers:{elevenlabs:{by_language:{it:2,en:1,es:1}}}}}));
+     return Promise.resolve(Response.json({data:{total:2,items:[
+       {id:'voiceFixture00000001',name:'Italian lead',languages:['it','es'],description:'Voce di prova.',uses:10},
+       {id:'voiceFixture00000002',name:'English lead',languages:['en','it']},
+     ]}}));
+   };
+ })()`)
+ await click('Esplora le voci ElevenLabs')
+ const voiceDialog = `[...document.querySelectorAll('[role="dialog"]')].findLast(e=>e.textContent.includes('Libreria voci ElevenLabs'))`
+ const voiceCount = text => evaluate(`(${voiceDialog})?.querySelector('[role="status"]')?.textContent.includes(${JSON.stringify(text)})`)
+ await clickExpression(labeled('Lingua della voce'))
+ await clickExpression(option('Italiano'))
+ await wait(() => voiceCount('1 voce trovata'), 'The Android first-language filter did not report the filtered count')
+ const primary = labeled('Solo voci con questa lingua al primo posto')
+ assert.equal(await evaluate(`(${primary}).checked`), true)
+ await clickExpression(primary)
+ await wait(() => voiceCount('2 voci trovate'), 'The Android language checkbox did not broaden the results')
+ await clickExpression(primary)
+ await clickExpression(labeled('Presente anche in'))
+ await clickExpression(option('Spagnolo'))
+ await wait(() => voiceCount('1 voce trovata'), 'The Android second-language filter did not keep the matching voice')
+ await snap('native-studio-voice-library-it')
+ await click('Usa questa voce')
+ await wait(() => evaluate(`!(${voiceDialog}) && [...document.querySelectorAll('input')].some(e=>e.value==='voiceFixture00000001')`), 'The Android picker did not transfer the selected voice ID')
+ report.voiceLibrary = { firstLanguage: true, secondLanguage: true, exactCount: true, applyVoiceId: true, italian: true }
  report.passed=true
 }catch(error){report.passed=false;report.error=String(error);try{if(cdp)await snap('failure');if(evaluate)report.body=await evaluate('document.body.innerText');report.logcat=adb('logcat','-d','-t','300').slice(-30000)}catch{}throw error}finally{report.browserErrors=errors;await writeFile(output+'/report.json',JSON.stringify(report,null,2));socket?.close();if(embeddingRequest?.response&&!embeddingRequest.response.writableEnded)embeddingRequest.response.end('{}');server.close()}

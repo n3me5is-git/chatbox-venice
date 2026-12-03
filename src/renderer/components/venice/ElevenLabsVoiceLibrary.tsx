@@ -35,7 +35,7 @@ function VoicePreview({ id, url }: { id: string; url: string }) {
   }, [id, url])
   if (failed) return <Text size="sm" role="status">{ft('Voice preview unavailable')}</Text>
   if (!src) return <Text size="sm" role="status">{ft('Loading voice preview…')}</Text>
-  return <audio controls autoPlay preload="none" aria-label={ft('Voice preview')} src={src}
+  return <audio controls autoPlay preload="metadata" aria-label={ft('Voice preview')} src={src}
     onError={() => setFailed(true)} style={{ width: '100%' }} />
 }
 

@@ -16,7 +16,9 @@ describe('Venice Studio voice and enhancement contracts', () => {
     const page = await searchPublicVoices({ query: 'calm', language: 'it', source: 'library', page: 2 }, undefined, request)
     expect(page).toMatchObject({ page: 2, nextPage: 3, voices: [{ id, previewUrl, languages: ['en', 'it'] }] })
     const [url, init] = request.mock.calls[0]
-    expect(String(url)).toContain('provider=elevenlabs&q=calm&language=it&source=library')
+    expect(Object.fromEntries(new URL(String(url)).searchParams)).toMatchObject({
+      provider: 'elevenlabs', q: 'calm', language: 'it', source: 'library', page: '2', page_size: '12',
+    })
     expect(init).toMatchObject({ credentials: 'omit', redirect: 'error' })
     expect(publicVoicePreviewUrl(previewUrl, 'r1KmysJdVYZjJCm4mL3b')).toBeUndefined()
     expect(publicVoicePreviewUrl(previewUrl + '?signature=secret', id)).toBeUndefined()
