@@ -5,8 +5,8 @@ import {ModelProviderEnum} from '@shared/types'
 import {assertImageToolOptions,assertMediaToolOptions} from '@shared/providers/definitions/models/venice/call-options'
 import {privacyAllowed} from '@shared/providers/definitions/models/venice/privacy'
 import {audioQueueCapabilities,mediaCategory,supportsMediaKind,validateAudioQuote,validateMediaRequest} from '@shared/providers/definitions/models/venice/media-capabilities'
-import {mediaEnabled, readMediaBytes} from '@shared/providers/definitions/models/venice/media'
-import {elevenVoiceId, publicVoicePreviewUrl, searchPublicVoices, supportsElevenLabsLibrary, voiceLibraryFilters} from '@shared/providers/definitions/models/venice/voice-library'
+import {mediaEnabled} from '@shared/providers/definitions/models/venice/media'
+import {elevenVoiceId, fetchPublicVoicePreview, searchPublicVoices, supportsElevenLabsLibrary, voiceLibraryFilters} from '@shared/providers/definitions/models/venice/voice-library'
 import {topazVideoControls} from '@shared/providers/definitions/models/venice/topaz-video'
 import {buildVeniceImageRequest} from '@shared/providers/definitions/models/venice/image-request'
 import {voiceFileDuration,validateVoiceDuration} from '@/packages/voice-file'
@@ -76,7 +76,7 @@ export function lockedStudioCatalogTools(grant: LocalMCPGrant, signal: AbortSign
 
 export function applicationVoiceLibraryTool(grant: LocalMCPGrant, signal: AbortSignal, locked = false) {
   return tool({
-    description: 'Search the APIMODELS public ElevenLabs voice catalog for a compatible Venice Studio model with its exact model ID. Filter by language code, gender or source, sort, and paginate using nextPage. For playable public previews, pass the returned voice id and previewUrl using action preview. Use the chosen id in venice_studio options.voice. Venice controls which public voices your account can synthesize.',
+    description: 'Search the APIMODELS public ElevenLabs voice catalog for a compatible Venice Studio model with its exact model ID. Search by name, ID, style or use case. Filter by language, primaryOnly (the first listed language), additionalLanguage, gender or source. Results include total, nextPage and the available voice metadata. For playable public previews, pass the returned voice id and previewUrl using action preview. Use the chosen id in venice_studio options.voice. Venice controls which public voices your account can synthesize.',
     inputSchema: z.object({
       action: z.enum(['search', 'preview']),
       model: z.string().min(1).max(256),
@@ -90,21 +90,11 @@ export function applicationVoiceLibraryTool(grant: LocalMCPGrant, signal: AbortS
       if (!supportsElevenLabsLibrary(selected)) throw Error('Choose an available ElevenLabs model that accepts custom voice IDs')
       if (input.action === 'search') return searchPublicVoices(input.filters ?? {}, signal)
       if (!input.voiceId || !input.previewUrl) throw Error('Provide voiceId and previewUrl from the search result')
-      const previewUrl = publicVoicePreviewUrl(input.previewUrl, input.voiceId)
-      if (!previewUrl) throw Error('Provide the exact public preview URL for this voice from search')
-      const response = await fetch(previewUrl, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), credentials: 'omit',
-        redirect: 'error', referrerPolicy: 'no-referrer',
-      })
-      if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'audio/mpeg') {
-        await response.body?.cancel()
-        throw Error('The public voice preview is temporarily unavailable')
-      }
-      const bytes = await readMediaBytes(response, 2 * 1024 * 1024)
+      const { bytes, mimeType } = await fetchPublicVoicePreview(input.voiceId, input.previewUrl, signal)
       try {
         let raw = ''
         for (let start = 0; start < bytes.length; start += 8192) raw += String.fromCharCode(...bytes.subarray(start, start + 8192))
-        return { voiceId: input.voiceId, previewUrl, mimeType: 'audio/mpeg', data: btoa(raw) }
+        return { voiceId: input.voiceId, previewUrl: input.previewUrl, mimeType, data: btoa(raw) }
       } finally { bytes.fill(0) }
     },
   })
