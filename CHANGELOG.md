@@ -1,5 +1,11 @@
 # Changelog — Chatbox Venice
 
+## 1.57.13
+
+- Match Atlante Voci search in Venice Studio and MCP. Filter by first and second language and see the total number of matching voices.
+- Show voice descriptions, languages, and usage in the picker. Play public WAV and MP3 previews.
+- Close the mobile keyboard after choosing a voice language.
+
 ## 1.57.7
 
 - Show the USD-equivalent cost of Venice model calls in the reply footer, including reasoning and DIEM credits.
