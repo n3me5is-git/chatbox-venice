@@ -1,3 +1,4 @@
+import {MediaSettings} from './MediaSettings'
 import {OfficeDocumentViewer,isOfficePreview} from '@/components/common/OfficeDocumentViewer'
 import {PdfDocumentViewer} from '@/components/common/PdfDocumentViewer'
 import { ActionIcon, Alert, Badge, Button, Checkbox, FileButton, FileInput, Group, Loader, MultiSelect, PasswordInput, Stack, Text, Textarea, TextInput } from '@mantine/core'
@@ -26,6 +27,7 @@ export function SessionResources({sessionId,api=sessionResourceAPI,restricted=fa
   const [directories,setDirectories]=useState<string[]>([]),[creatingFolder,setCreatingFolder]=useState(false),[folderPath,setFolderPath]=useState(''),[deletingAll,setDeletingAll]=useState(false)
   const [toolsEnabled,setToolsEnabled]=useState(true),[executing,setExecuting]=useState(false),[code,setCode]=useState(''),[inputPaths,setInputPaths]=useState<string[]>([]),[result,setResult]=useState('')
   const executionAbort=useRef<AbortController>()
+  const [mediaEnabled,setMediaEnabled]=useState(false)
   const [pythonEnabled,setPythonEnabled]=useState(false),[pythonReady,setPythonReady]=useState(false),[codeLanguage,setCodeLanguage]=useState<'javascript'|'python'>('javascript')
   const [backup,setBackup]=useState<'export'|'import'>(),[password,setPassword]=useState(''),[repeated,setRepeated]=useState(''),[archive,setArchive]=useState<File|null>(null)
   const request=useRef<AbortController>()
@@ -34,7 +36,7 @@ export function SessionResources({sessionId,api=sessionResourceAPI,restricted=fa
   const clear=useCallback(()=>{setSelected(undefined);setText('');setDraft('');setEditing(false);setUrl('')},[])
   const load=useCallback(()=>{
     request.current?.abort();const controller=new AbortController();request.current=controller;setLoading(true)
-    void api.list(sessionId,controller.signal).then(result=>{if(!controller.signal.aborted){setItems(result.items);setDirectories(result.directories||[]);setTruncated(result.truncated);setToolsEnabled(result.options?.toolsEnabled!==false);setPythonEnabled(!!result.options?.pythonEnabled);setError('')}}).catch(reason=>{if(!controller.signal.aborted)setError(String(reason?.message||reason))}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+    void api.list(sessionId,controller.signal).then(result=>{if(!controller.signal.aborted){setItems(result.items);setDirectories(result.directories||[]);setTruncated(result.truncated);setToolsEnabled(result.options?.toolsEnabled!==false);setPythonEnabled(!!result.options?.pythonEnabled);setMediaEnabled(!!result.options?.mediaEnabled);setError('')}}).catch(reason=>{if(!controller.signal.aborted)setError(String(reason?.message||reason))}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
   },[api,sessionId])
   useEffect(()=>{clear();setItems([]);load();const unsubscribe=api.subscribe(sessionId,load,()=>{executionAbort.current?.abort();setExecuting(false);setCode('');setResult('');clear();setItems([]);load()});return()=>{request.current?.abort();unsubscribe()}},[api,sessionId,load,clear])
   useEffect(()=>()=>executionAbort.current?.abort(),[sessionId])
@@ -72,7 +74,7 @@ export function SessionResources({sessionId,api=sessionResourceAPI,restricted=fa
       {!restricted&&<><ActionIcon size="lg" variant="subtle" aria-label={ft('New folder')} onClick={()=>{setFolderPath('');setCreatingFolder(true)}}><IconFolder size={18}/></ActionIcon><FileButton onChange={file=>upload(file)}>{props=><ActionIcon {...props} size="lg" variant="subtle" aria-label={ft('Import session file')}><IconUpload size={18}/></ActionIcon>}</FileButton></>}<ActionIcon size="lg" variant="subtle" color="red" disabled={busy||truncated||!items.length} aria-label={ft('Delete all session resources')} onClick={()=>setDeletingAll(true)}><IconTrash size={18}/></ActionIcon>
     </Group></Group>
     {error&&<Alert color="red" role="alert" style={{overflowWrap:'anywhere'}}>{ft(error)}</Alert>}
-    {!restricted&&<details><summary>{ft('Workspace settings')}</summary><Stack mt="xs" gap="xs"><Checkbox checked={toolsEnabled} label={ft('Allow the agent to manage session files and run isolated code')} onChange={event=>{const enabled=event.currentTarget.checked;void run(()=>api.configure(sessionId,enabled))}}/><Group gap="xs"><Button size="xs" variant="default" onClick={()=>{setPassword('');setRepeated('');setBackup('export')}}>{ft('Back up workspace files')}</Button><Button size="xs" variant="default" onClick={()=>{setPassword('');setArchive(null);setBackup('import')}}>{ft('Restore workspace files')}</Button></Group><PythonSettings sessionId={sessionId} enabled={pythonEnabled} onReady={setPythonReady} api={api} onChanged={load}/></Stack></details>}
+    {!restricted&&<details><summary>{ft('Workspace settings')}</summary><Stack mt="xs" gap="xs"><Checkbox checked={toolsEnabled} label={ft('Allow the agent to manage session files and run isolated code')} onChange={event=>{const enabled=event.currentTarget.checked;void run(()=>api.configure(sessionId,enabled))}}/><Group gap="xs"><Button size="xs" variant="default" onClick={()=>{setPassword('');setRepeated('');setBackup('export')}}>{ft('Back up workspace files')}</Button><Button size="xs" variant="default" onClick={()=>{setPassword('');setArchive(null);setBackup('import')}}>{ft('Restore workspace files')}</Button></Group><PythonSettings sessionId={sessionId} enabled={pythonEnabled} onReady={setPythonReady} api={api} onChanged={load}/>{platform.type!=='web'&&<MediaSettings sessionId={sessionId} enabled={mediaEnabled} toolsEnabled={toolsEnabled} onChanged={load}/>}</Stack></details>}
     {selected?<>
       <Group wrap="wrap" gap="xs"><Button variant="subtle" leftSection={<IconArrowLeft size={16}/>} onClick={clear}>{ft('All session files')}</Button><Text size="sm" style={{overflowWrap:'anywhere',flex:1}}>{selected.path}</Text></Group>
       <Group gap="xs" wrap="wrap">

@@ -26,6 +26,7 @@ export interface SessionResourceIndex {
   removed: string[]
   directories?: string[]
   pythonEnabled?: boolean
+  mediaEnabled?: boolean
   ragEnabled?: boolean
   toolsEnabled?: boolean
 }

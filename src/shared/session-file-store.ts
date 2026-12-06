@@ -86,6 +86,9 @@ export class SessionFileStore {
   async python(id: string, enabled: boolean) {
     await this.edit(id, async () => { await this.storage.saveIndex(id,{...await this.index(id),pythonEnabled:enabled}) })
   }
+  async media(id: string, enabled: boolean) {
+    await this.edit(id, async () => { await this.storage.saveIndex(id,{...await this.index(id,true),mediaEnabled:enabled},true) })
+  }
   async tools(id:string,enabled:boolean){
     await this.edit(id,async()=>{await this.storage.saveIndex(id,{...await this.index(id),toolsEnabled:enabled})})
   }

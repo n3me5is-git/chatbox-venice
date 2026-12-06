@@ -99,7 +99,7 @@ export async function listSessionResources(id:string,signal?:AbortSignal){
   const priority={file:5,image:4,media:4,artifact:3,workspace:2,attachment:1,message:0}
   const unique=items.sort((a,b)=>priority[b.origin]-priority[a.origin]).filter(item=>{if(removed.has(item.id)||item.key&&removed.has('key:'+item.key))return false;const key=item.key&&item.origin!=='file'?item.key:item.id;if(seen.has(key))return false;seen.add(key);return true})
   await assertSession(id)
-  return {items:unique,truncated,directories:index.directories||[],options:{toolsEnabled:index.toolsEnabled!==false,pythonEnabled:!!index.pythonEnabled}}
+  return {items:unique,truncated,directories:index.directories||[],options:{toolsEnabled:index.toolsEnabled!==false,pythonEnabled:!!index.pythonEnabled,mediaEnabled:!!index.mediaEnabled}}
 }
 
 function imageResources(record: { id: string; generatedImages: string[] }): SessionResource[] {
@@ -129,8 +129,9 @@ export async function listGeneratedSessionResources(id: string, generationId: st
   await assertSession(id)
   return { items: items.filter(item => !removed.has(item.id) && !removed.has('key:' + item.key)), truncated: false }
 }
-export async function readSessionResource(id:string,item:SessionResource){
+export async function readSessionResource(id:string,item:SessionResource,maximumBytes?:number){
   await assertSession(id)
+  if(maximumBytes!==undefined&&item.bytes!==undefined&&item.bytes>maximumBytes)throw new Error('Local media inputs exceed the combined 24 MB limit')
   const removed=(await sessionFiles.index(id)).removed
   if(removed.includes(item.id)||item.key&&removed.includes('key:'+item.key))throw new Error('This session resource was deleted')
   if(isRagInternal(item.path))await (await import('@/packages/session-rag/service')).assertRagIndexSources(id)
@@ -153,6 +154,7 @@ export async function readSessionResource(id:string,item:SessionResource){
   if(item.origin==='artifact'&&item.key?.startsWith('artifacts/'))return {file:item,bytes:base64Bytes(await workspace.readBase64(id,item.key))}
   const vault=vaultRuntimeFor(platform),header=item.key?await vault.assets.header(item.key):null
   if(header){
+    if(maximumBytes!==undefined&&header.bytes>maximumBytes)throw new Error('Local media inputs exceed the combined 24 MB limit')
     if(header.bytes>20*1024*1024)throw new Error('File is too large for preview')
     const bytes=new Uint8Array(header.bytes);let offset=0
     for await(const chunk of vault.assets.read(item.key!)){bytes.set(chunk,offset);offset+=chunk.length;chunk.fill(0)}

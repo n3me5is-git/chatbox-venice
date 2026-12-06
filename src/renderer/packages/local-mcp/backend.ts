@@ -106,6 +106,7 @@ async function toolsFor(grant:LocalMCPGrant){
   await assertChat(grant)
   const tools:ToolSet={}
   if(grant.permissions.readFiles||grant.permissions.writeFiles)Object.assign(tools,await buildSessionWorkspaceTools(grant.sessionId))
+  delete tools.session_media
   if(!grant.permissions.execute){delete tools.session_js;delete tools.session_python}
   if(grant.permissions.venice&&(!grant.application||(await getSessionSettings(grant.sessionId)).veniceToolsEnabled!==false)){
     Object.assign(tools,veniceChatTools(grant.sessionId,'external','owner',grant.sessionId,{
