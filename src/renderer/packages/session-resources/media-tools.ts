@@ -77,7 +77,7 @@ export async function executeSessionMedia(id: string, request: SessionMediaReque
       throw Error('Local media inputs are empty or exceed the combined 24 MB limit')
     }
     total += bytes.length
-    const source = { type, bytes: new Uint8Array(bytes) }
+    const source: MediaSource = { type, bytes: new Uint8Array(bytes) }
     bytes.fill(0)
     held.push(source)
     return source
