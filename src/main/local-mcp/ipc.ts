@@ -1,7 +1,7 @@
 import { app,ipcMain,type BrowserWindow,type IpcMainInvokeEvent,type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { LocalMCPRegistry } from './registry'
-import { localMCPAllowsDuringLock,localMCPBackgroundAllowed,LocalMCPRestoreSchema,LocalMCPStartSchema,LocalMCPStartWithTokenSchema,type LocalMCPRequest,type LocalMCPGrant } from '../../shared/local-mcp'
+import { localMCPAllowsDuringLock,localMCPBackgroundAllowed,localMCPBackgroundStudio,LocalMCPBackgroundRestoreSchema,LocalMCPRestoreSchema,LocalMCPStartSchema,LocalMCPStartWithTokenSchema,type LocalMCPRequest,type LocalMCPGrant } from '../../shared/local-mcp'
 
 export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
   let owner:WebContents|undefined
@@ -10,7 +10,7 @@ export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
   let suspended=false
   let locked=false
   let suspensionVersion=0
-  const pending=new Map<string,{resolve:(value:any)=>void;reject:(error:Error)=>void;cancel:()=>void;token:string;operation:LocalMCPRequest['operation']}>()
+  const pending=new Map<string,{resolve:(value:any)=>void;reject:(error:Error)=>void;cancel:()=>void;token:string;operation:LocalMCPRequest['operation'];keepDuringLock:boolean}>()
   function assertApp(event:IpcMainInvokeEvent){
     const main=window()?.webContents,frame=event.senderFrame
     if(!main||event.sender!==main||!frame||frame.routingId!==main.mainFrame.routingId||frame.processId!==main.mainFrame.processId)throw new Error('Only the main app can control the local MCP server')
@@ -22,8 +22,11 @@ export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
     signal.throwIfAborted();const target=owner;if(!target||target.isDestroyed())throw new Error('The app is unavailable')
     const id=randomUUID()
     return new Promise<any>((resolve,reject)=>{
-      const cancel=()=>{pending.delete(id);if(!target.isDestroyed())target.send('local-mcp:request',{id,operation:'cancel',grant});reject(new Error('Local MCP request cancelled'))}
-      pending.set(id,{resolve,reject,cancel,token:grant.token,operation});signal.addEventListener('abort',cancel,{once:true})
+      const cancel=()=>{signal.removeEventListener('abort',cancel);pending.delete(id);if(!target.isDestroyed())target.send('local-mcp:request',{id,operation:'cancel',grant});reject(new Error('Local MCP request cancelled'))}
+      const keepDuringLock = operation==='call_tool' && localMCPBackgroundStudio(grant) &&
+        ['venice_studio','venice_media','venice_image','app_resources','app_upload'].includes(params.name ?? '') &&
+        localMCPAllowsDuringLock(grant,operation,params.name,params.arguments)
+      pending.set(id,{resolve,reject,cancel,token:grant.token,operation,keepDuringLock});signal.addEventListener('abort',cancel,{once:true})
       target.send('local-mcp:request',{id,operation,grant,...params,locked:suspended&&locked})
     }).finally(()=>{const item=pending.get(id);if(item)signal.removeEventListener('abort',item.cancel);pending.delete(id)})
   }
@@ -44,7 +47,7 @@ export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
     const operation=controlQueue.catch(()=>{}).then(async()=>{
       assertApp(event)
       if(command==='suspend'){
-        for(const item of pending.values())item.cancel()
+        for(const item of pending.values())if(input!==true||!item.keepDuringLock)item.cancel()
         if(input===true)await registry.suspendForLock();else await stop()
         return {running:false}
       }
@@ -56,10 +59,11 @@ export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
         if(command==='stop-endpoint'&&typeof input!=='string')throw Error('Choose an MCP endpoint')
         await registry.stop(typeof input==='string'?input:undefined);return {running:false}
       }
-      if(command!=='start'&&command!=='restore'&&command!=='start-with-token')throw new Error('Unknown local MCP command')
-      if(suspended)throw Error('Unlock Chatbox to start local MCP servers')
+      const backgroundRestore=command==='restore-background-router'
+      if(command!=='start'&&command!=='restore'&&command!=='start-with-token'&&!backgroundRestore)throw new Error('Unknown local MCP command')
+      if(suspended&&!(locked&&backgroundRestore))throw Error('Unlock Chatbox to start local MCP servers')
       const supplied = command === 'start' ? undefined :
-        (command === 'restore' ? LocalMCPRestoreSchema : LocalMCPStartWithTokenSchema).parse(input)
+        (backgroundRestore ? LocalMCPBackgroundRestoreSchema : command === 'restore' ? LocalMCPRestoreSchema : LocalMCPStartWithTokenSchema).parse(input)
       const config=supplied?.config??LocalMCPStartSchema.parse(input)
       if(!owner){
         owner=event.sender
@@ -67,7 +71,7 @@ export function registerLocalMCPIPC(window:()=>BrowserWindow|null){
         releaseOwner=()=>{if(!target.isDestroyed())target.removeListener('destroyed',closed)}
       }
       const started=await registry.start(config,supplied?.accessToken)
-      if(suspended){await registry.stop(config.application?config.endpointId:'chat:'+config.sessionId);throw Error('Unlock Chatbox to start local MCP servers')}
+      if(suspended&&!(locked&&backgroundRestore)){await registry.stop(config.application?config.endpointId:'chat:'+config.sessionId);throw Error('Unlock Chatbox to start local MCP servers')}
       return started
     });controlQueue=operation;return operation
   })

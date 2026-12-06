@@ -388,6 +388,12 @@ export async function buildToolsForSession(
   }
 
   const userWorkingDirectories = options.sessionSettings?.workingDirectories?.filter((dir) => dir.trim().length > 0)
+  const linkedWorkspace = includeAgentTools && options.sessionId && platform.type === 'desktop' &&
+    typeof window !== 'undefined' && window.electronAPI
+    ? await (await import('@/packages/session-resources/linked-folder')).linkedFolderOperation({
+        sessionId: options.sessionId, action: 'status',
+      }).catch(() => ({ linked: true } as const))
+    : undefined
   let instructions = includeAgentTools
     ? `## Context Management
 In long conversations, earlier tool results may be compressed or summarized. Put key findings and essential data from tool results into your text response instead of relying on re-reading them later.
@@ -420,12 +426,12 @@ When you create a Git commit that includes code changes, append this exact trail
   const commandRunnerAvailable =
     commandPlatform === 'darwin' || commandPlatform === 'linux' || commandPlatform === 'win32'
   const runCommandAvailable =
-    includeAgentTools && !legacyCommandTools && commandRunnerAvailable && commandExecution !== undefined
+    includeAgentTools && !linkedWorkspace?.linked && !legacyCommandTools && commandRunnerAvailable && commandExecution !== undefined
   const sandboxCodeExecutionFallback = !legacyCommandTools && !runCommandAvailable && codeExecution !== undefined
   const harmonyNodeExecution = sandboxCodeExecutionFallback && commandPlatform === 'harmony'
   // Exactly one script tool is registered: code_execution (legacy contract, or run_command
   // unavailable) or run_command. Tool guidance must name the registered one.
-  const exposesCodeExecution = legacyCommandTools || sandboxCodeExecutionFallback
+  const exposesCodeExecution = !linkedWorkspace?.linked && (legacyCommandTools || sandboxCodeExecutionFallback)
   if (includeAgentTools && codeExecution) {
     codeExecToolSet = buildCodeExecutionTools({
       ...codeExecution,
@@ -437,7 +443,7 @@ When you create a Git commit that includes code changes, append this exact trail
     if (exposesCodeExecution) {
       instructions += buildWorkingDirectoryInstruction(sandboxWorkingDirectory, userWorkingDirectories, commandPlatform)
       instructions += codeExecToolSet.description
-    } else {
+    } else if (runCommandAvailable) {
       instructions += buildRunCommandFileProcessingInstruction(sandboxWorkingDirectory, userWorkingDirectories)
     }
   }
@@ -447,6 +453,11 @@ When you create a Git commit that includes code changes, append this exact trail
   // MCP tools: agent mode only, requires model support
   if (includeAgentTools) {
     tools = { ...mcpController.getAvailableTools() }
+  }
+  if (linkedWorkspace?.linked && options.sessionId && requester === 'owner') {
+    const { workspaceShellTool } = await import('@/packages/session-resources/workspace-shell')
+    const shell = workspaceShellTool(options.sessionId, linkedWorkspace, commandApprovalMode)
+    if (shell) tools.workspace_shell = shell
   }
 
   // Web search: works independently of agent mode
@@ -611,7 +622,7 @@ When you create a Git commit that includes code changes, append this exact trail
       ...toolsetSkills,
     ]
     const userExecWorkingDirectory = options.sessionSettings?.workingDirectories?.find((dir) => dir.trim().length > 0)
-    instructions += buildSkillToolsInstruction(
+    if (!linkedWorkspace?.linked) instructions += buildSkillToolsInstruction(
       enabledSkills,
       commandApprovalMode === 'full_access',
       userExecWorkingDirectory,
@@ -630,8 +641,8 @@ When you create a Git commit that includes code changes, append this exact trail
       instructions += chatboxCliToolSet.description
       tools = { ...tools, ...chatboxCliToolSet.tools }
     }
-    if (legacyCommandTools) tools.user_exec = buildUserExecTool(options)
-    if (codeExecution) {
+    if (legacyCommandTools && !linkedWorkspace?.linked) tools.user_exec = buildUserExecTool(options)
+    if (codeExecution && !linkedWorkspace?.linked) {
       tools.install_skill = buildInstallSkillTool(options)
     }
   }

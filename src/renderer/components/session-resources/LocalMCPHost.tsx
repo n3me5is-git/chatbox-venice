@@ -21,7 +21,7 @@ export default function LocalMCPHost(){
     }
     const suspend = () => {
       if (!isApplicationLockPending()) return
-      cancelWork()
+      lifecycle.abort()
       restoreOnUnlock = true
       void control('suspend', true).then(localMCPChanged).catch(() => {})
     }
@@ -43,7 +43,7 @@ export default function LocalMCPHost(){
     })
     const vault = vaultRuntimeFor(platform)
     const synchronize = () => {
-      cancelWork()
+      lifecycle.abort()
       lifecycle = new AbortController()
       const {signal} = lifecycle
       void (async () => {
@@ -52,12 +52,15 @@ export default function LocalMCPHost(){
         if (locked) {
           restoreOnUnlock = true
           await control('suspend', true)
+          signal.throwIfAborted()
+          await restoreMCPProfiles(signal, { whileLocked: true })
           return
         }
         // A protection change outside an app unlock still revokes existing grants.
         if (!restoreOnUnlock) await control('suspend', false)
         signal.throwIfAborted()
         await control('resume')
+        await ipc.invoke('session-shell:control',{action:'resume'}).catch(()=>{})
         signal.throwIfAborted()
         await import('@/packages/local-mcp/application').then(module=>module.cleanupInactiveMCPContexts()).catch(()=>{})
         signal.throwIfAborted()

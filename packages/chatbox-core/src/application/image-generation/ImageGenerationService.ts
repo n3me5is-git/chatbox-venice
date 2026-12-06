@@ -17,6 +17,7 @@ const UNSAVED_TASK =
   'An image task was submitted but could not be saved. Resume the existing task before generating again.'
 
 interface Attempt {
+  keepOnAppLock?: boolean
   recordId: string
   controller: AbortController
   taskId?: string
@@ -228,6 +229,7 @@ export class ImageGenerationService {
 
   async start(params: GenerateImageParams, options: StartImageGenerationOptions = {}): Promise<ImageGenerationHandle> {
     const attempt = this.acquire('__starting-image-generation__')
+    attempt.keepOnAppLock = options.keepOnAppLock === true && !params.protection
     const releaseReferences = this.protectReferences(params.referenceImages)
     let record: ImageGeneration | undefined
     const storedReferences:string[]=[];let durable=false
@@ -505,7 +507,8 @@ export class ImageGenerationService {
     return new Promise((resolve) => this.idleWaiters.add(resolve))
   }
 
-  cancel(): Promise<void> {
+  cancel(preserveBackground = false): Promise<void> {
+    if (preserveBackground && this.attempt?.keepOnAppLock) return Promise.resolve()
     this.backgroundRecordId = null
     if (this.attempt) {
       this.attempt.reason = 'user'

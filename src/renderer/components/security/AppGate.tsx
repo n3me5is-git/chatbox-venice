@@ -24,12 +24,13 @@ export function lockApplication():Promise<void>{
   if(pendingLock)return pendingLock
   const vault=vaultRuntimeFor(platform);locking=true;notifyLock();dismissPrivateSurfaces()
   pendingLock=(async()=>{try{
+  if(platform.type==='desktop')await window.electronAPI?.invoke('session-shell:control',{action:'suspend'}).catch(()=>{})
   const [{rendererApplication},{veniceMediaService},{sessionApprovals},{stopAllMessageGenerations},{getImageGenerationService},{uiStore},{rendererBackupService}]=await Promise.all([import('@/app/renderer-application'),import('@/packages/venice/service'),import('@/packages/venice/session-approvals'),import('@/stores/session/generation-cancellation'),import('@/stores/imageGenerationActions'),import('@/stores/uiStore'),import('@/app/renderer-backup')])
   if(localOcrDesktop())await localOcrControl('unload').catch(()=>{})
   if(paddleOcrAvailable())await paddleOcrControl('unload').catch(()=>{})
   uiStore.getState().setPictureShow(null);uiStore.getState().setOpenSearchDialog(false)
   sessionApprovals.clearAll()
-  await Promise.allSettled([getImageGenerationService().cancel(),veniceMediaService.pauseAll(),rendererBackupService.cancelAndWait(),...rendererApplication.generationRuntime.getGeneratingSessionIds().map(id=>stopAllMessageGenerations(id))])
+  await Promise.allSettled([getImageGenerationService().cancel(true),veniceMediaService.pauseAll(true),rendererBackupService.cancelAndWait(),...rendererApplication.generationRuntime.getGeneratingSessionIds().map(id=>stopAllMessageGenerations(id))])
   await rendererApplication.queryClient.cancelQueries();rendererApplication.queryClient.clear()
   }finally{vault.keys.lock();locking=false;pendingLock=undefined;notifyLock()}})()
   return pendingLock

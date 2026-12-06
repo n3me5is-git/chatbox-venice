@@ -62,6 +62,7 @@ export interface ImageGenerationHandle {
 }
 
 export interface StartImageGenerationOptions {
+  keepOnAppLock?: boolean
   /** Runs after the record is durable, before any potentially billable provider request. */
   onRecordCreated?: (record: ImageGeneration) => void | Promise<void>
 }

@@ -17,6 +17,24 @@ function setup(handler: (path: string, body: unknown, signal?: AbortSignal) => P
 const services: VeniceMediaService[] = []
 afterEach(() => { services.forEach(service => service.pauseAll()); services.length = 0 })
 describe('Venice media lifecycle without live APIs', () => {
+  it('lets an approved router audio request finish when normal media is paused for app lock', async () => {
+    let finish!: (response: Response) => void
+    let entered!: () => void
+    const submitted = new Promise<void>(resolve => { entered = resolve })
+    const s = setup(async (route, _body, signal) => {
+      expect(route).toBe('/audio/speech')
+      return new Promise<Response>((resolve, reject) => {
+        finish = resolve
+        signal?.addEventListener('abort', () => reject(signal.reason), {once:true})
+        entered()
+      })
+    })
+    const background = s.service.start({kind:'speech',model:'tts',prompt:'Continue while locked',keepOnAppLock:true})
+    await submitted
+    await s.service.pauseAll(true)
+    finish(new Response('audio',{headers:{'content-type':'audio/mpeg'}}))
+    await expect(background).resolves.toMatchObject({status:'ready',mime:'audio/mpeg'})
+  })
   it('drops expired MCP media locally even when remote cleanup needs a retry', async () => {
     let mayDeleteRemote = false
     const s = setup(async path => {

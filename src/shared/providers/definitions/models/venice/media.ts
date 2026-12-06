@@ -26,7 +26,7 @@ export interface MediaStore {
   putBlob(key: string, value: string): Promise<void>; getBlob(key: string): Promise<string | null>; deleteBlob(key: string): Promise<void>;
 }
 export type MediaConfiguration = { apiKey: string; apiHost?: string; options: VeniceOptions }
-export type MediaInput = { kind: MediaKind; model: string; prompt: string; options?: Record<string, unknown>; file?: File; sessionId?: string; signal?: AbortSignal;protection?:string;durationSeconds?:number }
+export type MediaInput = { kind: MediaKind; model: string; prompt: string; options?: Record<string, unknown>; file?: File; sessionId?: string; signal?: AbortSignal;protection?:string;durationSeconds?:number;keepOnAppLock?:boolean }
 export type MediaCatalogItem = { id: string; type: string; model_spec?: { name?: string; description?: string; voices?: string[]; default_voice?: string; supported_formats?: string[]; default_format?: string; constraints?: Record<string, unknown>; capabilities?: Record<string, unknown>; offline?: boolean; privacy?: string; uncensored?: boolean; traits?: string[]; model_sets?: string[]; modelSource?: string;
     pricing?: Record<string, unknown>; supports_lyrics?: boolean; lyrics_required?: boolean; supports_force_instrumental?: boolean; supports_lyrics_optimizer?: boolean; supports_loop?: boolean; supports_language_code?: boolean; supports_speed?: boolean;
     voice_cloning?: VoiceCloningSpec; supports_custom_voice_id?: boolean;
@@ -63,7 +63,7 @@ const abortWait = (ms: number, signal: AbortSignal) => new Promise<void>((resolv
 
 export class VeniceMediaService {
   private updates: Promise<unknown> = Promise.resolve()
-  private active = new Map<string, AbortController>()
+  private active = new Map<string, { controller: AbortController; keepOnAppLock: boolean }>()
   private voiceWrites = Promise.resolve()
   private listeners = new Set<() => void>()
   constructor(private store: MediaStore, private configuration: () => MediaConfiguration, private request: RequestAdapter['apiRequest'], private pollMs = 5000) {}
@@ -170,7 +170,10 @@ export class VeniceMediaService {
     if(input.kind==='voice-conversion'&&input.durationSeconds!==undefined&&(!Number.isFinite(input.durationSeconds)||input.durationSeconds<=0||input.durationSeconds>Number(known?.model_spec?.max_source_audio_duration_seconds||300)))throw new Error('The source recording exceeds this model’s supported duration')
     const record: MediaRecord = { id: uuid(), kind: input.kind, model: String(body.model), prompt: input.prompt, createdAt: Date.now(), sessionId: input.sessionId,protection:input.protection,
       status: 'creating', origin: config.origin, credentialId: await this.credential(config) }
-    await this.mutate(records => [record, ...records]); const controller = new AbortController(); this.active.set(record.id, controller)
+    await this.mutate(records => [record, ...records])
+    const controller = new AbortController()
+    const keepOnAppLock = input.keepOnAppLock === true && !record.protection
+    this.active.set(record.id, { controller, keepOnAppLock })
     const onAbort = () => controller.abort()
     input.signal?.addEventListener('abort', onAbort, { once: true })
     if (input.signal?.aborted) controller.abort()
@@ -195,7 +198,7 @@ export class VeniceMediaService {
         if (typeof queue.queue_id !== 'string' || !queue.queue_id) throw new Error('Venice did not return a queue ID; do not automatically repeat the paid request')
         await this.patch(record.id, { queueId: queue.queue_id, model: typeof queue.model === 'string' ? queue.model : record.model, status: 'queued' })
         if (controller.signal.aborted) { await this.patch(record.id, { status: 'paused' }); return { ...record, queueId: queue.queue_id, status: 'paused' } }
-        this.active.delete(record.id); void this.resume(record.id).catch(() => {})
+        this.active.delete(record.id); void this.resume(record.id, keepOnAppLock).catch(() => {})
       } else if (input.kind === 'speech') {
         await this.saveBinary(record.id, await this.api(config, '/audio/speech', body, controller.signal), controller.signal)
         if (typeof body.voice === 'string' && body.voice.startsWith('vv_')) {
@@ -217,7 +220,7 @@ export class VeniceMediaService {
         }finally{bytes.fill(0)}
       }
     } catch (error) { await this.patch(record.id, { status: controller.signal.aborted ? 'paused' : 'error', error: error instanceof Error ? error.message : String(error) }) }
-    finally { input.signal?.removeEventListener('abort', onAbort); if (this.active.get(record.id) === controller) this.active.delete(record.id); for (const listener of this.listeners) listener() }
+    finally { input.signal?.removeEventListener('abort', onAbort); if (this.active.get(record.id)?.controller === controller) this.active.delete(record.id); for (const listener of this.listeners) listener() }
     return (await this.list()).find(item => item.id === record.id) || { ...record, status: 'paused' }
   }
   private async saveBinary(id: string, response: Response, signal: AbortSignal) {
@@ -231,7 +234,7 @@ export class VeniceMediaService {
     await this.patch(id, { blobKey: key, mime, status: 'ready', error: undefined })
     if (!(await this.list()).some(item => item.id === id)) await this.store.deleteBlob(key)
   }
-  async resume(id: string) {
+  async resume(id: string, keepOnAppLock = false) {
     if (this.active.has(id)) return
     const record = (await this.list()).find(item => item.id === id); if (!record?.queueId) throw new Error('No stored queue ID; an interrupted paid request must not be automatically repeated')
     if (record.cleanupOnly) throw new Error('This temporary result has expired. Only remote cleanup can be retried.')
@@ -239,7 +242,8 @@ export class VeniceMediaService {
     requireModelPrivacy((await this.cachedCatalog()).find(model => model.id === record.model)?.model_spec, config.options.privacyFilter)
     if (config.origin !== record.origin || await this.credential(config) !== record.credentialId) throw new Error('Resume requires the original Venice endpoint and API key')
     if (this.active.has(id)) return
-    const controller = new AbortController(); this.active.set(id, controller)
+    const controller = new AbortController()
+    this.active.set(id, { controller, keepOnAppLock: keepOnAppLock && !record.protection })
     try {
       await this.patch(id, { status: 'queued', error: undefined })
       for (let attempt = 0; attempt < 240; attempt++) {
@@ -260,8 +264,11 @@ export class VeniceMediaService {
     } catch (error) { await this.patch(id, { status: controller.signal.aborted ? 'paused' : 'error', error: error instanceof Error ? error.message : String(error) }); if (!controller.signal.aborted) throw error }
     finally { this.active.delete(id); for (const listener of this.listeners) listener() }
   }
-  pause(id: string) { this.active.get(id)?.abort(); return this.patch(id, { status: 'paused' }) }
-  async pauseAll() { await Promise.allSettled([...this.active.keys()].map(id=>this.pause(id))) }
+  pause(id: string) { this.active.get(id)?.controller.abort(); return this.patch(id, { status: 'paused' }) }
+  async pauseAll(preserveBackground = false) {
+    const ids = [...this.active].filter(([, run]) => !preserveBackground || !run.keepOnAppLock).map(([id]) => id)
+    await Promise.allSettled(ids.map(id => this.pause(id)))
+  }
   async cleanup(id: string) {
     const record = (await this.list()).find(item => item.id === id); if (!record?.queueId || record.remoteCleaned) return
     const config = this.config()
@@ -271,7 +278,7 @@ export class VeniceMediaService {
     await this.patch(id, { remoteCleaned: true, error: undefined })
   }
   async remove(id: string, remote = false) {
-    this.active.get(id)?.abort()
+    this.active.get(id)?.controller.abort()
     const record = (await this.list()).find(item => item.id === id); if (!record) return
     // Keep the record if an explicitly requested remote cleanup fails, so it can be retried.
     if (remote) await this.cleanup(id)
@@ -280,7 +287,7 @@ export class VeniceMediaService {
   }
   /** Expired MCP media may leave a remote cleanup receipt, but no local payload. */
   async discardTemporary(id: string) {
-    this.active.get(id)?.abort()
+    this.active.get(id)?.controller.abort()
     const record = (await this.list()).find(item => item.id === id)
     if (!record) return
     if (!record.queueId || record.remoteCleaned) { await this.remove(id); return }

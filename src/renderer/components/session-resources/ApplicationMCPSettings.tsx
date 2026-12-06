@@ -74,6 +74,9 @@ export function ApplicationMCPSettings(){
       </Stack>}
       {profiles.some(profile=>profile.endpointId===endpoint.endpointId&&mcpProfileStartsAutomatically(profile))&&<Text size="xs">{ft('Starts automatically')}</Text>}
       {endpoint.keepWhileLocked&&<Text size="xs">{ft(endpoint.allowOperationsWhileLocked ? 'Granted operations available while locked' : 'Stays connected while locked')}</Text>}
+      {endpoint.application?.mode==='router'&&endpoint.permissions.venice&&endpoint.allowOperationsWhileLocked&&<Text size="xs">
+        {ft(endpoint.application.automaticStudio?'Studio can generate while locked.':'Studio generation still requires approval while locked.')}
+      </Text>}
       <Group><Button size="xs" variant="default" onClick={()=>void run(async()=>{await navigator.clipboard.writeText(JSON.stringify(localMCPClientConfiguration(endpoint),null,2));setNotice('Copied')})}>{ft('Copy MCP client configuration')}</Button>
         <Button size="xs" color="red" loading={busy} onClick={()=>void run(async()=>{await disableMCPStartup(endpoint.endpointId!).finally(()=>invoke('stop-endpoint',endpoint.endpointId));const result=await revokeApplicationMCP(endpoint);if(result?.pending)setNotice('Some temporary workspaces still need cleanup. Unlock their storage and retry cleanup.')})}>{ft('Stop endpoint')}</Button></Group>
     </Stack>)}
@@ -109,7 +112,7 @@ export function ApplicationMCPSettings(){
     <Checkbox checked={keepWhileLocked} disabled={busy} label={ft('Keep endpoint active while the app is locked')} description={ft('Model routers can read permitted text and Studio catalogs and make preapproved text calls while locked.')} onChange={event=>setKeepWhileLocked(event.currentTarget.checked)}/>
     {keepWhileLocked && <Checkbox checked={allowOperationsWhileLocked} disabled={busy}
       label={ft('Allow granted operations while locked')}
-      description={ft('This endpoint can use its granted tools and unprotected data behind the lock screen. Protected data and requests that need your approval still require unlock.')}
+      description={ft('This endpoint can use granted tools and unprotected data while locked. To generate through Studio while locked, also enable automatic Studio approval. Protected content still requires unlock.')}
       onChange={event => setAllowOperationsWhileLocked(event.currentTarget.checked)} />}
     <Group><Button size="xs" loading={busy} disabled={!name.trim()||!LocalMCPClientTokenSchema.safeParse(accessToken).success} onClick={()=>void start()}>{ft(editingId?'Save and start endpoint':'Start new endpoint')}</Button>{editingId&&<Button size="xs" variant="subtle" onClick={resetEditing}>{ft('Cancel profile editing')}</Button>}<Button size="xs" variant="default" loading={busy} onClick={()=>void run(async()=>{const result=await cleanupInactiveMCPContexts();setNotice(result.pending?'Some temporary workspaces still need cleanup. Unlock their storage and retry cleanup.':'Temporary workspace cleanup completed')})}>{ft('Clean up stopped endpoints')}</Button>{endpoints.length>0&&<Button size="xs" variant="subtle" color="red" onClick={()=>void run(async()=>{await disableMCPStartup('all').finally(()=>invoke('stop-all'));await Promise.all(endpoints.map(revokeApplicationMCP))})}>{ft('Stop all MCP endpoints')}</Button>}</Group>
   </Stack>

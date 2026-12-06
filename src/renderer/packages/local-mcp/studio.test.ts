@@ -15,8 +15,8 @@ vi.mock('./model-approval',()=>({requestExternalModelApproval:(...args:any[])=>s
 vi.mock('./temporary',()=>({temporaryMCPEntries:async()=>[],mutateTemporaryMCPEntries:vi.fn(),registerTemporaryMCPImage:vi.fn()}))
 import {applicationStudioTool} from './studio'
 const grant=():LocalMCPGrant=>({running:true,sessionId:'application',endpointId:crypto.randomUUID(),application:LocalMCPApplicationSchema.parse({name:'Studio',mode:'router',providers:['venice']}),url:'http://127.0.0.1:1/mcp',token:'private-token',startedAt:1,permissions:{...defaultLocalMCPPermissions,venice:true}})
-async function run(input:any,g=grant()){
- const member=applicationStudioTool(g,new AbortController().signal,async()=> 'shadow',async()=>{},async(_id,_input,work)=>work())
+async function run(input:any,g=grant(),locked=false){
+ const member=applicationStudioTool(g,new AbortController().signal,async()=> 'shadow',async()=>{},async(_id,_input,work)=>work(),locked)
  const {asSchema}=await import('ai'),checked=await asSchema(member.inputSchema).validate!(input);if(!checked.success)throw Error('Invalid input');return member.execute!(checked.value,{toolCallId:'test',messages:[],context:{}})
 }
 beforeEach(()=>{vi.clearAllMocks();state.rows=[];state.options={};state.catalog.mockResolvedValue([{id:'asr-one',type:'asr'},{id:'tts-one',type:'tts',model_spec:{privacy:'private'}}]);state.approve.mockResolvedValue(true);state.start.mockResolvedValue({recordId:'image-one',completion:Promise.resolve(null)});state.media.mockImplementation(async()=>{const record={id:'audio-one',kind:'transcription',model:'asr-one',status:'ready',text:'Transcript',sessionId:'shadow'};state.rows=[record];return record})})
@@ -61,6 +61,16 @@ it('reads the Studio catalog during lock with normal model/privacy filters and w
   expect(result).toMatchObject({ access: { appLocked: true, generationRequiresUnlock: true, downloadAllowed: false } })
   await expect(execute('generate')).rejects.toThrow('Unlock Chatbox')
   expect(context).not.toHaveBeenCalled()
+})
+it('submits preapproved speech while locked without opening an owner approval', async () => {
+  const endpoint = grant()
+  const granted = {...endpoint,keepWhileLocked:true,allowOperationsWhileLocked:true,application:{...endpoint.application!,automaticStudio:true}}
+  const input = {action:'generate',kind:'speech',model:'tts-one',prompt:'Audio lock regression test.',request_id:'locked-speech'}
+  await expect(run(input,granted,true)).resolves.toMatchObject({id:'audio-one',status:'ready'})
+  expect(state.approve).not.toHaveBeenCalled()
+  expect(state.media).toHaveBeenCalledWith(expect.objectContaining({kind:'speech',keepOnAppLock:true}))
+  await expect(run(input,{...granted,application:{...granted.application,automaticStudio:false}},true)).rejects.toThrow('owner approval')
+  expect(state.media).toHaveBeenCalledOnce()
 })
 it('describes and validates matching music options, then sends workspace audio as a base64 reference', async () => {
   state.catalog.mockResolvedValue([
