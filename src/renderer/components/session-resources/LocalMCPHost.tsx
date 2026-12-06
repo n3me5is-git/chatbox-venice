@@ -60,6 +60,7 @@ export default function LocalMCPHost(){
         if (!restoreOnUnlock) await control('suspend', false)
         signal.throwIfAborted()
         await control('resume')
+        signal.throwIfAborted()
         await ipc.invoke('session-shell:control',{action:'resume'}).catch(()=>{})
         signal.throwIfAborted()
         await import('@/packages/local-mcp/application').then(module=>module.cleanupInactiveMCPContexts()).catch(()=>{})

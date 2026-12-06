@@ -48,6 +48,12 @@ jobs:
         run: pnpm exec vitest run src/main/local-mcp src/renderer/packages/local-mcp/profiles.test.ts src/renderer/packages/local-mcp/backend.test.ts src/renderer/components/session-resources/ApplicationMCPSettings.test.tsx src/renderer/components/session-resources/LocalMCPSettings.test.tsx src/renderer/components/session-resources/ChatMCPShareControl.test.tsx src/renderer/components/session-resources/LocalMCPHost.test.tsx
       - name: Isolated linked workspace shell and background Studio jobs
         run: pnpm exec vitest run src/main/sandbox/workspace-shell.test.ts src/renderer/packages/local-mcp/studio.test.ts src/shared/providers/definitions/models/venice/media.test.ts
+      - name: Run a command in an isolated Linux workspace on the runner
+        env:
+          CHATBOX_TEST_DOCKER_IMAGE: busybox:1.36.1
+        run: |
+          docker pull "$CHATBOX_TEST_DOCKER_IMAGE"
+          pnpm exec vitest run src/main/sandbox/workspace-shell.test.ts
       - name: Retrieval recovery, answer scopes and source-review rendering
         run: pnpm exec vitest run src/shared/knowledge-retrieval.test.ts src/shared/knowledge-publication.test.ts src/renderer/platform/knowledge-base/portable-controller.test.ts src/renderer/components/knowledge-base/KnowledgeReviewDetails.test.tsx src/renderer/components/knowledge-base/KnowledgeCitation.test.tsx
       - name: Knowledge source boundaries, streamed encryption and native folder ranges

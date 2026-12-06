@@ -39,26 +39,28 @@ export function registerSessionFileIPC(window: () => BrowserWindow | null){
       return
     }
     if(shellSuspended)throw Error('Unlock Chatbox to use the workspace shell.')
-    const target=await folders.shellTarget(input.sessionId,input.bindingId)
-    if(shellSuspended)throw Error('Unlock Chatbox to use the workspace shell.')
-    if(input.action==='disable'){
-      cancelShell(input.sessionId)
-      target.configure()
-      return
-    }
-    if(input.action==='enable'){
-      const image=await inspectWorkspaceImage(input.image)
+    if(input.action!=='run'){
+      const target=await folders.shellTarget(input.sessionId,input.bindingId)
+      const image=input.action==='enable'?await inspectWorkspaceImage(input.image):undefined
       if(shellSuspended)throw Error('Unlock Chatbox to configure the workspace shell.')
       cancelShell(input.sessionId)
       target.configure(image)
       return
     }
-    if(!target.image || target.image.id!==input.imageId)throw Error('The workspace shell is disabled or its image changed.')
     if(shellRuns.has(input.sessionId))throw Error('A command is already running in this workspace.')
     const controller=new AbortController()
-    const authorize=()=>{controller.signal.throwIfAborted();if(shellSuspended)throw Error('Chatbox is locked.');target.authorize()}
     shellRuns.set(input.sessionId,{callId:input.callId,controller})
-    try { return await runWorkspaceShell(target.root,target.image,input.command,controller.signal,authorize) }
+    try {
+      const target=await folders.shellTarget(input.sessionId,input.bindingId)
+      const authorize=()=>{
+        controller.signal.throwIfAborted()
+        if(shellSuspended)throw Error('Chatbox is locked.')
+        target.authorize()
+      }
+      authorize()
+      if(!target.image || target.image.id!==input.imageId)throw Error('The workspace shell is disabled or its image changed.')
+      return await runWorkspaceShell(target.root,target.image,input.command,controller.signal,authorize)
+    }
     finally { shellRuns.delete(input.sessionId) }
   })
   ipcMain.handle('session-folder:operation',async(event,input:FolderRequest)=>{
