@@ -180,10 +180,17 @@ internal static class WorkspaceShell
         string prefix = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; "
             + "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding; "
             + "[Environment]::CurrentDirectory=$env:CHATBOX_WORKSPACE; "
-            + "New-PSDrive -Name Project -PSProvider FileSystem -Root $env:CHATBOX_WORKSPACE -Scope Global | Out-Null; "
-            + "Set-Location -LiteralPath 'Project:\\';\r\n";
+            + "$state=$ExecutionContext.SessionState; $fileSystem=$state.Provider.GetOne('FileSystem'); "
+            + "$null=$state.Drive.New([System.Management.Automation.PSDriveInfo]::new('Project',$fileSystem,$env:CHATBOX_WORKSPACE,'Linked project',$null),'Global'); "
+            + "$null=$state.Path.SetLocation('Project:\\');\r\n";
         for (int i = 1; i < roots.Length; i++)
-            prefix += "New-PSDrive -Name Extra" + i + " -PSProvider FileSystem -Root $env:CHATBOX_EXTRA_" + i + " -Scope Global | Out-Null;\r\n";
+            prefix += "$null=$state.Drive.New([System.Management.Automation.PSDriveInfo]::new('Extra" + i + "',$fileSystem,$env:CHATBOX_EXTRA_" + i + ",'Granted folder',$null),'Global');\r\n";
+        // Load the installed signed assemblies directly when a restricted
+        // user profile cannot enumerate the system PowerShell module manifests.
+        prefix += "foreach($module in @('Management','Utility')){ try { "
+            + "$assembly=[Reflection.Assembly]::Load('Microsoft.PowerShell.Commands.'+$module+', Version=3.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35'); "
+            + "Import-Module -Assembly $assembly -ErrorAction Stop } catch {} }; "
+            + "Remove-Variable state,fileSystem,module,assembly -ErrorAction SilentlyContinue;\r\n";
         string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(prefix + command + "\r\nif(-not $?) { exit 1 }"));
         var environment = new SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
             { "SystemRoot", windows }, { "WINDIR", windows }, { "ComSpec", Path.Combine(system, "cmd.exe") },
