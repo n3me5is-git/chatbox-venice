@@ -16,7 +16,11 @@ it('uses a real MCP SDK client over loopback HTTP, with scoped file tools and re
   const {server,backend,state}=await fixture(),client=new Client({name:'integration-test',version:'1.0'})
   try{
     await client.connect(new StreamableHTTPClientTransport(new URL(state.url),{requestInit:{headers:{Authorization:'Bearer '+state.token}}}))
-    expect((await client.listTools()).tools.map(tool=>tool.name)).toEqual(['session_file'])
+    expect((await client.listTools()).tools.map(tool=>tool.name)).toEqual(['session_file','chatbox_help'])
+    expect(client.getInstructions()).toContain('chatbox_help')
+    const help = await client.callTool({name:'chatbox_help',arguments:{tool:'session_file'}})
+    expect(help).toMatchObject({content:[{type:'text',text:expect.stringContaining('Scoped files')}]})
+    expect((await client.callTool({name:'chatbox_help',arguments:{tool:'ungranted'}})).isError).toBe(true)
     expect((await client.callTool({name:'session_file',arguments:{action:'read',path:'report.md'}})).isError).not.toBe(true)
     expect(backend.callTool).toHaveBeenCalledWith(expect.objectContaining({sessionId:'chat'}),'session_file',{action:'read',path:'report.md'},expect.stringContaining('local-mcp:'),expect.any(AbortSignal))
     expect((await client.callTool({name:'session_file',arguments:{action:'delete',path:'report.md'}})).isError).toBe(true)

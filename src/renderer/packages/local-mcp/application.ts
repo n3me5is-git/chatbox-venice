@@ -366,7 +366,6 @@ export async function handleApplicationMCP(request:LocalMCPRequest,signal:AbortS
     (request.operation === 'list_tools' || request.operation === 'call_tool' && request.name === 'venice_studio')
   if (request.locked && !localMCPAllowsDuringLock(grant,request.operation,request.name,request.arguments)) throw Error('Unlock Chatbox to use this MCP operation')
   await live(grant,signal,lockSafe)
-  if (request.locked && !await vault().projects.isApplicationLocked()) throw Error('Wait for Chatbox to finish locking and try again')
   if(request.operation==='list_resources')return [] // No automatic enumeration of app data.
   if(request.operation==='read_resource')throw Error('Use app_resources with an authorized context')
   if (request.operation === 'authorize_venice_http') {

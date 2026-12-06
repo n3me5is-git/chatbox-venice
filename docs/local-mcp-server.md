@@ -4,6 +4,8 @@ Chatbox Venice can serve trusted local MCP clients using Streamable HTTP. **Sett
 
 An existing single-chat endpoint exposes the selected workspace, saved generations, explicitly supplied text-model requests and optionally its agents. It does **not** provide a conversation send/read tool. The app-wide endpoint adds an explicit conversation grant for that purpose.
 
+The optional workspace shell belongs to the owner’s local Work Mode chat. A linked project uses native Windows PowerShell with AppContainer or Bash with bubblewrap on Linux. The session’s command approval mode controls confirmation within that boundary. The owner can add and revoke other folders from the linked-workspace settings. A folder change invalidates pending command approvals. Workspace shells have no MCP entry point.
+
 ## Access tokens
 
 When configuring a stopped endpoint, edit the bearer token or select **Regenerate token**. Enable **Keep the same token across restarts** to reuse the port and save the token with device encryption. Editing the field enables persistence, which you can turn off before starting. A manual stop turns off automatic startup and preserves your token choice. Profiles saved with automatic startup in earlier releases retain their existing credential.
@@ -28,13 +30,15 @@ An external MCP client receives decrypted results on this computer. The model co
 
 ## Client setup
 
+The MCP initialization response points clients to `chatbox_help`. Call it with `{}` to list the endpoint's current tools in English, or pass `{"tool":"venice_voice_library"}` for the live schema and usage. For Studio, the guide covers model parameters, stable request IDs, job status and binary download. For ElevenLabs, it covers language filters, the first-language option, pagination, preview and where to pass the voice ID.
+
 Copy a running endpoint’s configuration into a Streamable HTTP MCP client that supports an Authorization header:
 
 ```json
 {"mcpServers":{"chatbox-router":{"url":"http://127.0.0.1:YOUR_PORT/mcp","headers":{"Authorization":"Bearer YOUR_LOCAL_TOKEN"}}}}
 ```
 
-This is an MCP endpoint, not an OpenAI-compatible HTTP API server. Each port accepts only its own token. Stopping an endpoint disables its automatic startup. **Stop all MCP endpoints** stops listeners and disables their startup profiles. App lock cancels pending operations and closes listeners by default. With **Keep endpoint active while the app is locked**, selected listeners stay connected. In **Models and Studio only**, the connected endpoint can read text and Studio catalogs, describe individual Studio models and run preapproved text calls. Turn on **Allow granted operations while locked** to let that app-wide endpoint use its configured tools and unprotected storage behind the lock screen. This can keep Studio generation, transfers, web search and permitted operations on unprotected chats or collections available. The endpoint’s ordinary authorization still applies. Data protected by PIN, biometrics or a collection passphrase and requests that need an owner response require unlocking. The lock transition can cancel work already in progress. Configured startup profiles resume after app or project unlock. Window destruction or quitting closes all listeners. Each run receives a fresh internal grant.
+This is an MCP endpoint, not an OpenAI-compatible HTTP API server. Each port accepts only its own token. Stopping an endpoint disables its automatic startup. **Stop all MCP endpoints** stops listeners and disables their startup profiles. App lock cancels pending operations and closes listeners by default. With **Keep endpoint active while the app is locked**, selected listeners stay connected. In **Models and Studio only**, the connected endpoint can read text and Studio catalogs, describe individual Studio models and run preapproved text calls. Turn on **Allow granted operations while locked** to let that app-wide endpoint use its configured tools and unprotected storage behind the lock screen. This can keep Studio generation, transfers, web search and permitted operations on unprotected chats or collections available. The endpoint’s ordinary authorization still applies. Data protected by PIN, biometrics or a collection passphrase and requests that need an owner response require unlocking. A Models and Studio only endpoint with background operations and automatic Studio approval enabled can start and finish Studio jobs through the lock transition, including audio. If Start automatically is enabled, this router can start on its saved port before the app is unlocked. Other startup profiles resume after app unlock. Window destruction or quitting closes all listeners. Each run receives a fresh internal grant.
 
 ## Application tools
 

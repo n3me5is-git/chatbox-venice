@@ -6,6 +6,7 @@ import { CallToolRequestSchema,ListToolsRequestSchema,ListResourcesRequestSchema
 import { LocalMCPClientTokenSchema,LocalMCPStartSchema,localMCPGrantAllows,type LocalMCPStart,type LocalMCPState,type LocalMCPGrant,type LocalMCPTool } from '../../shared/local-mcp'
 import { veniceHttpPrefix } from '../../shared/venice-http'
 import { proxyVeniceHTTP, type OpenVeniceRequest, type VeniceHttpApproval } from './venice-http'
+import { chatboxHelpTool, localMCPInstructions, readLocalMCPHelp } from './help'
 
 export interface LocalMCPBackend {
   listTools(grant:LocalMCPGrant,signal:AbortSignal):Promise<LocalMCPTool[]>
@@ -109,20 +110,30 @@ export class LocalMCPServer {
     if(this.pending.has(requestId)){deny(response,409,'This MCP request is already running');return}
     const controller=new AbortController();this.pending.set(requestId,controller)
     const timer=setTimeout(()=>controller.abort(),5*60*1000)
-    const server=new Server({name:'chatbox-venice-local',version:'1.0.0'},{capabilities:{tools:{},resources:{}}})
+    const server=new Server({name:'chatbox-venice-local',version:'1.0.0'},
+      {capabilities:{tools:{},resources:{}},instructions:localMCPInstructions})
     const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true})
     const alive=()=>{controller.signal.throwIfAborted();if(this.grant!==grant)throw new Error('Local MCP access was revoked')}
-    server.setRequestHandler(ListToolsRequestSchema,async()=>{alive();return {tools:await this.backend.listTools(grant,controller.signal)}})
+    const listTools=async()=>{
+      alive()
+      const tools=await this.backend.listTools(grant,controller.signal)
+      alive()
+      return tools.filter(tool=>tool.name!==chatboxHelpTool.name)
+    }
+    server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[...await listTools(),chatboxHelpTool]}))
     server.setRequestHandler(CallToolRequestSchema,async message=>{
       alive();const args=message.params.arguments??{},name=message.params.name
-      if(!localMCPGrantAllows(grant,name,args))return {isError:true,content:[{type:'text',text:'This tool or action is outside the shared chat permissions'}]}
+      if(name!==chatboxHelpTool.name&&!localMCPGrantAllows(grant,name,args))return {isError:true,content:[{type:'text',text:'This tool or action is outside the shared chat permissions'}]}
       try {
-        const output = await this.backend.callTool(grant, name, args, 'local-mcp:' + grant.startedAt + ':' + requestId, controller.signal)
+        const output = name===chatboxHelpTool.name
+          ? readLocalMCPHelp(grant,args,await listTools())
+          : await this.backend.callTool(grant, name, args, 'local-mcp:' + grant.startedAt + ':' + requestId, controller.signal)
         alive()
         const text = JSON.stringify(output ?? null)
         if (Buffer.byteLength(text) > 16 * 1024 * 1024) throw new Error('MCP output exceeds the size limit')
         if (name === 'venice_voice_library' && args.action === 'preview' && output && typeof output === 'object' &&
-          'data' in output && typeof output.data === 'string' && 'mimeType' in output && output.mimeType === 'audio/mpeg') {
+          'data' in output && typeof output.data === 'string' && 'mimeType' in output &&
+          (output.mimeType === 'audio/mpeg' || output.mimeType === 'audio/wav')) {
           const { data, mimeType, ...metadata } = output
           return { content: [{ type: 'text', text: JSON.stringify({ ...metadata, mimeType }) }, { type: 'audio', data, mimeType }] }
         }

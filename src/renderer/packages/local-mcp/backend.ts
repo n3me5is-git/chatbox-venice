@@ -9,7 +9,7 @@ import { projectVeniceModels } from '@shared/providers/definitions/models/venice
 import { resolveVeniceSettings } from '@shared/providers/definitions/models/venice/options'
 import { resolveVeniceTextPrivacy,veniceSessionTextPrivacy } from '@chatbox/core/domain/settings/venice-privacy'
 import { isTextResource } from '@shared/session-resources'
-import { localMCPAllows,localMCPAllowsDuringLock,localMCPBackgroundAllowed,localMCPLockedCatalogActions,parseSessionResourceURI,sessionResourceURI,type LocalMCPGrant,type LocalMCPRequest,type LocalMCPTool } from '@shared/local-mcp'
+import { localMCPAllows,localMCPAllowsDuringLock,localMCPBackgroundAllowed,localMCPBackgroundStudio,localMCPLockedCatalogActions,parseSessionResourceURI,sessionResourceURI,type LocalMCPGrant,type LocalMCPRequest,type LocalMCPTool } from '@shared/local-mcp'
 import { createModel } from '@/adapters'
 import { rendererApplication } from '@/app/renderer-application'
 import { settingsStore } from '@/stores/settingsStore'
@@ -106,8 +106,16 @@ async function toolsFor(grant:LocalMCPGrant){
   await assertChat(grant)
   const tools:ToolSet={}
   if(grant.permissions.readFiles||grant.permissions.writeFiles)Object.assign(tools,await buildSessionWorkspaceTools(grant.sessionId))
+  delete tools.session_media
   if(!grant.permissions.execute){delete tools.session_js;delete tools.session_python}
-  if(grant.permissions.venice&&(!grant.application||(await getSessionSettings(grant.sessionId)).veniceToolsEnabled!==false))Object.assign(tools,veniceChatTools(grant.sessionId,'external','owner',grant.sessionId,{forceApproval:!!grant.application&&!grant.application.automaticStudio,external:true,readSessionSources:grant.permissions.readFiles}))
+  if(grant.permissions.venice&&(!grant.application||(await getSessionSettings(grant.sessionId)).veniceToolsEnabled!==false)){
+    Object.assign(tools,veniceChatTools(grant.sessionId,'external','owner',grant.sessionId,{
+      forceApproval:!!grant.application&&!grant.application.automaticStudio,
+      appAutomatic:grant.application?.automaticStudio===true,
+      keepOnAppLock:localMCPBackgroundStudio(grant),
+      external:true,readSessionSources:grant.permissions.readFiles,
+    }))
+  }
   if(grant.permissions.search){Object.assign(tools,buildWebSearchTools());tools.parse_link=parseLinkTool}
   Object.assign(tools,await modelTools(grant))
   if(grant.permissions.forwardMCP){

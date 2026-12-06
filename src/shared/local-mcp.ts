@@ -26,6 +26,18 @@ export const localMCPEndpointId = (endpoint: Pick<LocalMCPStart, 'application'|'
 export const localMCPBackgroundAllowed = (endpoint: LocalMCPGrant) =>
   !!endpoint.application && endpoint.keepWhileLocked === true && endpoint.allowOperationsWhileLocked === true
 
+export const localMCPBackgroundStudio = (endpoint: LocalMCPGrant) =>
+  localMCPBackgroundAllowed(endpoint) && endpoint.application?.mode === 'router' &&
+  endpoint.application.automaticStudio && endpoint.permissions.venice &&
+  (!endpoint.application.providers || endpoint.application.providers.includes('venice'))
+
+export const LocalMCPBackgroundRestoreSchema = z.object({
+  config: LocalMCPStartSchema,
+  accessToken: LocalMCPClientTokenSchema.optional(),
+}).strict().refine(({ config }) => config.sessionId === 'application' && !!config.port &&
+  !!config.endpointId && config.application?.mode === 'router' && config.keepWhileLocked === true &&
+  config.allowOperationsWhileLocked === true, 'Only opted-in app-wide routers can start while locked')
+
 export const localMCPLockedCatalogActions = {
   venice_studio: ['catalog', 'describe'],
   venice_image: ['models'],

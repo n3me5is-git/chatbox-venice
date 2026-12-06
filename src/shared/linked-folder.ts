@@ -1,6 +1,7 @@
 import { sessionFilePath } from './session-resources'
+import type { WorkspaceShellStatus } from './workspace-shell'
 export interface LinkedFile { path: string; bytes: number; modified: number; version: string }
-export interface FolderStatus { linked: boolean; name?: string; inherited?: boolean; bindingId?: string }
+export interface FolderStatus { linked: boolean; name?: string; inherited?: boolean; bindingId?: string; shell?: WorkspaceShellStatus }
 export interface LinkedSourceLocation { path: string; relativePath: string; uri: string }
 export interface FolderReply extends FolderStatus { files?: LinkedFile[]; skipped?: string[]; directories?: string[]; truncated?: boolean; children?:string[]; exists?:boolean; databaseWritable?:boolean; staged?:boolean; base64?: string; version?: string; offset?:number; totalBytes?:number; localFile?: LinkedSourceLocation }
 export interface FolderRequest { sessionId: string; action: 'status'|'pick'|'unlink'|'inherit'|'list'|'read'|'read-chunk'|'locate-source'|'write'|'remove'|'mkdir'|'database-list'|'database-read'|'database-write'|'database-remove'|'database-adopt'|'database-abandon'|'database-selection'; database?:boolean; transactional?:boolean; parentId?: string; bindingId?: string; path?: string; base64?: string; expectedVersion?: string|null; offset?:number; length?:number }

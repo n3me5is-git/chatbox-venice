@@ -17,6 +17,24 @@ function setup(handler: (path: string, body: unknown, signal?: AbortSignal) => P
 const services: VeniceMediaService[] = []
 afterEach(() => { services.forEach(service => service.pauseAll()); services.length = 0 })
 describe('Venice media lifecycle without live APIs', () => {
+  it('lets an approved router audio request finish when normal media is paused for app lock', async () => {
+    let finish!: (response: Response) => void
+    let entered!: () => void
+    const submitted = new Promise<void>(resolve => { entered = resolve })
+    const s = setup(async (route, _body, signal) => {
+      expect(route).toBe('/audio/speech')
+      return new Promise<Response>((resolve, reject) => {
+        finish = resolve
+        signal?.addEventListener('abort', () => reject(signal.reason), {once:true})
+        entered()
+      })
+    })
+    const background = s.service.start({kind:'speech',model:'tts',prompt:'Continue while locked',keepOnAppLock:true})
+    await submitted
+    await s.service.pauseAll(true)
+    finish(new Response('audio',{headers:{'content-type':'audio/mpeg'}}))
+    await expect(background).resolves.toMatchObject({status:'ready',mime:'audio/mpeg'})
+  })
   it('drops expired MCP media locally even when remote cleanup needs a retry', async () => {
     let mayDeleteRemote = false
     const s = setup(async path => {
@@ -136,9 +154,31 @@ describe('Venice media lifecycle without live APIs', () => {
   })
 })
 
-it('uses audio queue/retrieve/complete for advanced TTS without mixing it into music',async()=>{
- const s=setup(async(path,body)=>{if(path==='/audio/queue'){expect(body).toMatchObject({model:'elevenlabs-tts-v4',prompt:'Speak these words',voice:'Aria'});expect(body).not.toHaveProperty('input');return json({queue_id:'voice-job'})}if(path==='/audio/retrieve')return new Response('audio',{headers:{'content-type':'audio/mpeg'}});if(path==='/audio/complete')return json({success:true});throw new Error('Wrong endpoint: '+path)})
+it('uses audio queue/retrieve/complete for advanced TTS across the MCP lock transition',async()=>{
+ let retrieveSignal: AbortSignal | undefined
+ let deliverAudio!: (response: Response) => void
+ const pendingAudio = new Promise<Response>(resolve => { deliverAudio = resolve })
+ const s=setup(async(path,body,signal)=>{
+   if(path==='/audio/queue'){
+     expect(body).toMatchObject({model:'elevenlabs-tts-v4',prompt:'Speak these words',voice:'Aria'})
+     expect(body).not.toHaveProperty('input')
+     return json({queue_id:'voice-job'})
+   }
+   if(path==='/audio/retrieve'){
+     retrieveSignal=signal
+     return pendingAudio
+   }
+   if(path==='/audio/complete')return json({success:true})
+   throw new Error('Wrong endpoint: '+path)
+ })
  s.store.readCatalog=async()=>({origin:'https://api.venice.ai/api/v1',credentialId:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s.config.apiKey))),b=>b.toString(16).padStart(2,'0')).join(''),items:[{id:'elevenlabs-tts-v4',type:'music',model_spec:{voices:['Aria']}}]})
- const record=await s.service.start({kind:'speech',model:'elevenlabs-tts-v4',prompt:'Speak these words',options:{voice:'Aria'}});await vi.waitFor(async()=>expect((await s.service.list())[0]).toMatchObject({kind:'speech',status:'ready'}));expect(s.api.mock.calls.some(([request])=>request.url.endsWith('/audio/speech'))).toBe(false);expect(record.kind).toBe('speech')
+ const record=await s.service.start({kind:'speech',model:'elevenlabs-tts-v4',prompt:'Speak these words',options:{voice:'Aria'},keepOnAppLock:true})
+ await vi.waitFor(()=>expect(retrieveSignal).toBeDefined())
+ await s.service.pauseAll(true)
+ deliverAudio(new Response('audio',{headers:{'content-type':'audio/mpeg'}}))
+ expect(retrieveSignal?.aborted).toBe(false)
+ await vi.waitFor(async()=>expect((await s.service.list())[0]).toMatchObject({kind:'speech',status:'ready'}))
+ expect(s.api.mock.calls.some(([request])=>request.url.endsWith('/audio/speech'))).toBe(false)
+ expect(record.kind).toBe('speech')
  await expect(s.service.start({kind:'music',model:'elevenlabs-tts-v4',prompt:'A tune'})).rejects.toThrow('content category')
 })

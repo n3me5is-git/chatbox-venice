@@ -17,8 +17,10 @@ export async function buildSessionWorkspaceTools(id:string,imageResults?:ImageTo
   const resourceIndex=await sessionFiles.index(id)
   if(resourceIndex.toolsEnabled===false)return {}
   const rag=resourceIndex.ragEnabled?await (await import('@/packages/session-rag/tools')).buildSessionRagTools(id):{}
+  const media=resourceIndex.mediaEnabled?await (await import('./media-tools')).buildSessionMediaTools(id):{}
   return {
     ...rag,
+    ...media,
     ...await (await import('./python-tools')).sessionPythonTool(id),
     session_file:tool({
       description:'Manage this chat’s encrypted file workspace. list includes chat attachments and generated media without reading bytes. preview returns a listed image as real visual input for a vision model; read/search return bounded UTF-8 text. import copies an existing resource into a working file for editing. write creates/updates UTF-8 text. delete removes one managed file permanently. deliver explicitly includes a final file in the library; intermediate files stay in the explorer. Paths are relative to this session; no OS paths or network.',

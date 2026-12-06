@@ -1,6 +1,6 @@
 import {tool} from 'ai'
 import {z} from 'zod'
-import {localMCPBackgroundAllowed,localMCPObservation,type LocalMCPGrant} from '@shared/local-mcp'
+import {localMCPBackgroundAllowed,localMCPBackgroundStudio,localMCPObservation,type LocalMCPGrant} from '@shared/local-mcp'
 import {ModelProviderEnum} from '@shared/types'
 import {assertImageToolOptions,assertMediaToolOptions} from '@shared/providers/definitions/models/venice/call-options'
 import {privacyAllowed} from '@shared/providers/definitions/models/venice/privacy'
@@ -129,6 +129,7 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
   const background = localMCPBackgroundAllowed(grant)
   const catalogOnly = locked && !background
   const automaticApproval = grant.application?.automaticStudio === true
+  const keepOnAppLock = localMCPBackgroundStudio(grant)
   const access = {
     appLocked: locked, backgroundOperationsAllowed: background, automaticApproval,
     generationRequiresUnlock: locked && (!background || !automaticApproval),
@@ -137,6 +138,9 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
   return tool({description:'Use Venice Studio from this app-wide endpoint. Use catalog, then describe with exact kind and model for supported parameters and concrete MCP calls. Use validate before generate; quote where supported. Generation returns id and kind. Check with {action:"wait",id,kind,timeout_seconds:30}. Once ready, list this job’s files with app_resources {action:"list",generationId:id}, then read using items[].id as resourceId. Upload references with app_upload and use workspace paths. Paid calls require a stable request_id and owner approval unless automatically approved. Without granted background operations, Chatbox must be unlocked for actions beyond catalog and describe. Studio media APIs are separate from text E2EE.',inputSchema:z.object({sessionId:z.string().optional(),action:z.enum(['catalog','describe','validate','quote','generate','status','wait','pause','resume','cleanup_remote','voices','clone_voice','remove_voice']),kind:z.enum(studioKinds).optional(),model:z.string().max(256).optional(),prompt:z.string().max(100000).default(''),options:z.record(z.string(),z.unknown()).default({}),count:z.number().int().min(1).max(4).default(1),aspectRatio:z.string().max(40).default('auto'),referencePaths:z.array(z.string().max(512)).max(16).default([]),references:references.optional(),filePath:z.string().max(512).optional(),id:z.string().max(256).optional().describe('Local Studio job ID returned by generate; used with kind for status or wait.'),timeout_seconds:z.number().int().min(0).max(45).default(30),request_id:z.string().min(1).max(128).optional()}).strict(),execute:async input=>{
     if(grant.application?.providers&&!grant.application.providers.includes('venice'))throw Error('Venice is not granted to this endpoint')
     if (catalogOnly && input.action !== 'catalog' && input.action !== 'describe') throw Error('Unlock Chatbox to use this MCP operation')
+    if (locked && !automaticApproval && ['generate','clone_voice','resume','remove_voice','cleanup_remote'].includes(input.action)) {
+      throw Error('This Studio action requires owner approval. Unlock Chatbox or enable automatic Studio approval for this endpoint.')
+    }
     const { config, images, media, list, describe } = studioCatalog(grant, signal, catalogOnly)
     if (input.action === 'catalog') return { ...await list(input.kind, input.model), access }
     if (input.action === 'describe') {
@@ -209,7 +213,7 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
           }
           const refs=await Promise.all(input.referencePaths.map(async path=>dataURL(await file(grant,id,path,signal))))
           await approve()
-          const handle=await getImageGenerationService().start({prompt:input.prompt,model:{provider:'venice',modelId:input.model,extraBody:options},imageGenerateNum:input.count,aspectRatio:input.aspectRatio,referenceImages:refs,protection:await vaultRuntimeFor(platform).projects.sessionScope(id)||undefined,source:{type:'chatbox_cli',sessionId:id,toolCallId:'studio:'+input.request_id}},{onRecordCreated:record=>registerTemporaryMCPImage(record,refs)})
+          const handle=await getImageGenerationService().start({prompt:input.prompt,model:{provider:'venice',modelId:input.model,extraBody:options},imageGenerateNum:input.count,aspectRatio:input.aspectRatio,referenceImages:refs,protection:await vaultRuntimeFor(platform).projects.sessionScope(id)||undefined,source:{type:'chatbox_cli',sessionId:id,toolCallId:'studio:'+input.request_id}},{keepOnAppLock,onRecordCreated:record=>registerTemporaryMCPImage(record,refs)})
           void handle.completion.catch(()=>{})
           return {id:handle.recordId,kind:'image',status:'pending',background:true}
         }
@@ -253,7 +257,7 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
           validateMediaRequest(kind, { model: input.model, [promptKey]: input.prompt, ...options }, selected)
           if (input.action === 'validate') return { valid: true, kind, model: input.model, operation: 'generate', moduleEnabled: mediaEnabled(kind, config.options) }
         }
-        const request={kind:input.kind,model:input.model,prompt:input.prompt,options,file:source,durationSeconds,sessionId:id,signal,protection:await vaultRuntimeFor(platform).projects.sessionScope(id)||undefined}
+        const request={kind:input.kind,model:input.model,prompt:input.prompt,options,file:source,durationSeconds,sessionId:id,signal,keepOnAppLock,protection:await vaultRuntimeFor(platform).projects.sessionScope(id)||undefined}
         if(input.action==='quote')return veniceMediaService.quote(request)
         await approve();return summary(await veniceMediaService.start(request))
       }
@@ -290,7 +294,7 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
         return { ...summary(current), timedOut: timedOut && !['ready', 'error', 'paused'].includes(current.status) }
       }
       if(input.action==='pause')await veniceMediaService.pause(row.id)
-      else if(input.action==='resume'){await approve();await veniceMediaService.resume(row.id)}
+      else if(input.action==='resume'){await approve();await veniceMediaService.resume(row.id,keepOnAppLock)}
       else if(input.action==='cleanup_remote'){await approve();await veniceMediaService.cleanup(row.id)}
       await assert(id);return summary(await record())
     }

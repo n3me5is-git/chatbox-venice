@@ -27,6 +27,7 @@ import { CHATBOX_BUILD_TARGET } from './variables'
 
 const MobileExecutionHost = lazy(() => import('./packages/mobile-work-mode/MobileExecutionHost'))
 const PythonExecutionHost = lazy(() => import('./components/session-resources/PythonExecutionHost'))
+const MediaExecutionHost = lazy(() => import('./components/session-resources/MediaExecutionHost'))
 const LocalMCPHost = lazy(() => import('./components/session-resources/LocalMCPHost'))
 
 // 按需加载 polyfill
@@ -126,6 +127,7 @@ void runRendererStartup({
             <Suspense fallback={null}>
               <MobileExecutionHost />
               <PythonExecutionHost />
+              <MediaExecutionHost />
               <LocalMCPHost />
             </Suspense>
             <RouterProvider router={router} />

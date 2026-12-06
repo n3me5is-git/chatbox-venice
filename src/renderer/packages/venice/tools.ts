@@ -32,7 +32,7 @@ import { prepareChatMediaInput } from './chat-media-input'
 import { buildVeniceWorkshopTools } from './workshop-tools'
 const inFlight = new Map<string, Promise<unknown>>()
 const retryGate=new GenerationRetryGate()
-export function veniceChatTools(sessionId: string,turnId='external',requester='owner',decisionSessionId=sessionId,access:{forceApproval?:boolean;discover?:boolean;external?:boolean;readSessionSources?:boolean}={}) {
+export function veniceChatTools(sessionId: string,turnId='external',requester='owner',decisionSessionId=sessionId,access:{forceApproval?:boolean;discover?:boolean;external?:boolean;readSessionSources?:boolean;appAutomatic?:boolean;keepOnAppLock?:boolean}={}) {
   if (!access.discover) syncSessionApprovalScope(sessionId)
   const authorizations = new WeakMap<ImageChoice, {scope: string; revision: number; automatic: boolean}>()
   const options = () => veniceConfiguration().options
@@ -60,8 +60,11 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
     models: async () => (await images()).map(row => ({ modelId: row.modelId, name: row.displayName, capabilities: row.capabilities, metadata: row.vendorMetadata })),
     choose: async (request, signal) => {
       if (access.readSessionSources === false && request.referencePaths?.length) throw Error(ft('This endpoint cannot read files from the chat.'))
+      if (access.external && !access.appAutomatic && await installedVaultFor(platform)?.projects.isApplicationLocked()) {
+        throw Error('This Studio action requires owner approval. Unlock Chatbox or enable automatic Studio approval for this endpoint.')
+      }
       const failure=await latestImage()
-      if(failure?.status==='error'&&!await retryGate.allow(sessionId+':'+turnId,{id:failure.id,kind:ft('Image'),model:failure.model.modelId,error:failure.error||''},value=>retry(value,signal)))return null
+      if(!access.appAutomatic&&failure?.status==='error'&&!await retryGate.allow(sessionId+':'+turnId,{id:failure.id,kind:ft('Image'),model:failure.model.modelId,error:failure.error||''},value=>retry(value,signal)))return null
       const before = veniceConfiguration()
       const scope = syncSessionApprovalScope(sessionId)
       const all = await images()
@@ -82,6 +85,20 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
       const selectedModel = (samePrivacy ? matchedEdit : undefined) || suggested || chosen
       const pending = { ...request, ...(edit ? { operation: 'edit' as const } : {}),
         ...(selectedModel ? { modelId: selectedModel.modelId } : {}), ...(sourceFiles.length ? { useLatestAttachments: true } : {}) }
+      if (access.appAutomatic) {
+        if (!selectedModel || !models.includes(selectedModel)) throw Error('Choose an exact, compatible Venice image model from the Studio catalog.')
+        const minimum = selectedModel.capabilities?.inputReferences?.min ?? (edit ? 1 : 0)
+        if (sourceFiles.length < minimum || (sourceFiles.length && !acceptsImageReferences(selectedModel, sourceFiles.length))) {
+          throw Error('Supply the references required by this image model.')
+        }
+        const choice: ImageChoice = {
+          modelId: selectedModel.modelId, prompt: request.prompt, count: request.count, aspectRatio: request.aspectRatio || 'auto',
+          referenceImages: await Promise.all(sourceFiles.map(readVeniceFileDataUrl)), extraBody: request.extraBody,
+        }
+        if (scope !== syncSessionApprovalScope(sessionId)) throw Error('Venice settings changed. Review the request again.')
+        authorizations.set(choice, {scope,revision:0,automatic:true})
+        return choice
+      }
       const policy=access.forceApproval||isSharedChat(decisionSessionId)?{...sessionApprovals,allows:()=>false}:sessionApprovals
       let remote = false
       const approved = await requestSessionImageChoice(sessionId, pending, models, reviewed => routeSharedDecision<ImageChoice & {approvalMode?:ApprovalMode}|null>(
@@ -121,21 +138,33 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
     generate: async (choice, toolCallId) => {
       assertSharedTurn(decisionSessionId,requester)
       const authorization = authorizations.get(choice)
-      if (!authorization || authorization.scope !== syncSessionApprovalScope(sessionId) || (authorization.automatic && authorization.revision !== sessionApprovals.revision(sessionId))) throw new Error('This chat approval was revoked. Review the request again.')
+      if (!authorization || authorization.scope !== syncSessionApprovalScope(sessionId) || (authorization.automatic && !access.appAutomatic && authorization.revision !== sessionApprovals.revision(sessionId))) throw new Error('This chat approval was revoked. Review the request again.')
       const key = `${sessionId}:${toolCallId}`; const active = inFlight.get(key); if (active) return active
       const work = (async () => {
         const prior = await saved(toolCallId); if (prior) return prior
-        const access=installedVaultFor(platform)?.projects;await access?.assertSession(sessionId);const protection=await access?.sessionScope(sessionId)||undefined
+        const projects=installedVaultFor(platform)?.projects;await projects?.assertSession(sessionId);const protection=await projects?.sessionScope(sessionId)||undefined
         assertSharedTurn(decisionSessionId,requester)
-        const handle = await startImageGeneration({ protection, prompt: choice.prompt, model: { provider: 'venice', modelId: choice.modelId, ...(choice.extraBody ? { extraBody: choice.extraBody } : {}) }, imageGenerateNum: choice.count, aspectRatio: choice.aspectRatio, referenceImages: choice.referenceImages, source: { type: 'chatbox_cli', sessionId, toolCallId } }, { onRecordCreated: async record => {await (await import('@/packages/local-mcp/temporary')).registerTemporaryMCPImage(record,choice.referenceImages);await platform.setStoreValue(`venice:image-call:${sessionId}:${toolCallId}`, record.id)} })
-        void handle.completion.then(record => { if (record) queueImageTaskCompletion(record, { sessionId, toolCallId }, handle.startedAt) }).catch(error => queueImageTaskCompletionError(handle.recordId, handle.startedAt, { sessionId, toolCallId }, error))
+        const handle = await startImageGeneration({ protection, prompt: choice.prompt, model: { provider: 'venice', modelId: choice.modelId, ...(choice.extraBody ? { extraBody: choice.extraBody } : {}) }, imageGenerateNum: choice.count, aspectRatio: choice.aspectRatio, referenceImages: choice.referenceImages, source: { type: 'chatbox_cli', sessionId, toolCallId } }, { keepOnAppLock: access.keepOnAppLock, onRecordCreated: async record => {await (await import('@/packages/local-mcp/temporary')).registerTemporaryMCPImage(record,choice.referenceImages);await platform.setStoreValue(`venice:image-call:${sessionId}:${toolCallId}`, record.id)} })
+        if (access.external) void handle.completion.catch(()=>{})
+        else void handle.completion.then(record => { if (record) queueImageTaskCompletion(record, { sessionId, toolCallId }, handle.startedAt) }).catch(error => queueImageTaskCompletionError(handle.recordId, handle.startedAt, { sessionId, toolCallId }, error))
         return saved(toolCallId)
       })()
       inFlight.set(key, work); try { return await work } finally { inFlight.delete(key) }
     },
   }, options)
-  const scopedMedia=new Proxy(veniceMediaService,{get(target,key){const fn=Reflect.get(target,key);if(typeof fn!=='function')return fn;return async(...args:any[])=>{const access=installedVaultFor(platform)?.projects;await access?.assertSession(sessionId);if(key==='start')args[0]={...args[0],protection:await access?.sessionScope(sessionId)||undefined};assertSharedTurn(decisionSessionId,requester);return fn.apply(target,args)}}})
+  const scopedMedia=new Proxy(veniceMediaService,{get(target,key){const fn=Reflect.get(target,key);if(typeof fn!=='function')return fn;return async(...args:any[])=>{
+    const projects=installedVaultFor(platform)?.projects
+    await projects?.assertSession(sessionId)
+    if(key==='start')args[0]={...args[0],protection:await projects?.sessionScope(sessionId)||undefined,keepOnAppLock:access.keepOnAppLock}
+    if(key==='resume')args[1]=access.keepOnAppLock
+    assertSharedTurn(decisionSessionId,requester)
+    return fn.apply(target,args)
+  }}})
   const mediaTools = buildVeniceMediaTools(sessionId, scopedMedia, options, async (message, request) => {
+    if(access.appAutomatic) return true
+    if(access.external&&await installedVaultFor(platform)?.projects.isApplicationLocked()){
+      throw Error('This Studio action requires owner approval. Unlock Chatbox or enable automatic Studio approval for this endpoint.')
+    }
     if(request?.action==='generate'){
       const latest=(await veniceMediaService.list()).filter(record=>record.sessionId===sessionId&&record.kind===request.kind).sort((a,b)=>b.createdAt-a.createdAt)[0]
       if(latest?.status==='error'&&!await retryGate.allow(sessionId+':'+turnId,{id:latest.id,kind:latest.kind,model:latest.model,error:latest.error||''},value=>retry(value,request.signal)))return false

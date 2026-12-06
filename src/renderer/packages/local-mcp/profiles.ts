@@ -1,4 +1,4 @@
-import { localMCPEndpointId, LocalMCPClientTokenSchema, LocalMCPStartSchema, type LocalMCPGrant, type LocalMCPStart } from '@shared/local-mcp'
+import { LocalMCPBackgroundRestoreSchema, localMCPEndpointId, LocalMCPClientTokenSchema, LocalMCPStartSchema, type LocalMCPGrant, type LocalMCPStart } from '@shared/local-mcp'
 import { deviceProtector } from '@/packages/vault/device'
 import { vaultRuntimeFor } from '@/packages/vault/runtime'
 import platform from '@/platform'
@@ -52,9 +52,15 @@ function profileConfig(profile: LocalMCPProfile) {
 }
 
 export async function readMCPProfileToken(profile: LocalMCPProfile) {
+  await vault().projects.assertApp()
+  const accessToken = await unsealMCPProfileToken(profile)
+  await vault().projects.assertApp()
+  return accessToken
+}
+
+async function unsealMCPProfileToken(profile: LocalMCPProfile) {
   const envelope = getEnvelope(profile)
   if (!envelope) return undefined
-  await vault().projects.assertApp()
   const remembered = JSON.parse(await deviceProtector().unprotect(envelope))
   if (!profile.tokenEnvelope && remembered.kind !== undefined) {
     throw Error('The saved MCP permissions have changed. Edit and save this endpoint again.')
@@ -63,7 +69,6 @@ export async function readMCPProfileToken(profile: LocalMCPProfile) {
   if (remembered.fingerprint !== await fingerprint(profileConfig(profile))) {
     throw Error('The saved MCP permissions have changed. Edit and save this endpoint again.')
   }
-  await vault().projects.assertApp()
   return accessToken
 }
 
@@ -93,7 +98,7 @@ export async function saveMCPProfile(config: LocalMCPStart, endpoint: LocalMCPGr
   return profile
 }
 
-export async function startSavedMCPProfile(profile: LocalMCPProfile, signal?: AbortSignal) {
+export async function startSavedMCPProfile(profile: LocalMCPProfile, signal?: AbortSignal, whileLocked = false) {
   const config = profileConfig(profile)
   const id = localMCPEndpointId(config)
   if (!id) throw Error('Choose an MCP endpoint')
@@ -102,7 +107,10 @@ export async function startSavedMCPProfile(profile: LocalMCPProfile, signal?: Ab
     throw Error('This MCP endpoint profile has changed. Please try again.')
   }
   const ipc = window.electronAPI
-  await vault().projects.assertApp()
+  if (whileLocked) {
+    LocalMCPBackgroundRestoreSchema.parse({ config })
+    if (!signal || !mcpProfileStartsAutomatically(profile)) throw Error('This router is not configured for automatic startup')
+  } else await vault().projects.assertApp()
   if (!await vault().available()) throw Error('Device encryption is unavailable')
   if (!config.application) {
     const [{ rendererApplication }, { isTemporaryChat, isUnavailableChat }] = await Promise.all([
@@ -120,21 +128,22 @@ export async function startSavedMCPProfile(profile: LocalMCPProfile, signal?: Ab
       throw Error('The saved MCP permissions have changed. Edit and save this endpoint again.')
     }
   }
-  const accessToken = await readMCPProfileToken(profile)
+  const accessToken = whileLocked ? await unsealMCPProfileToken(profile) : await readMCPProfileToken(profile)
   return serializeProfiles(async () => {
     const saved = (await readMCPProfiles()).find(row => localMCPEndpointId(row) === id)
     if (!saved || JSON.stringify(saved) !== JSON.stringify(profile)) {
       throw Error('This MCP endpoint profile has changed. Please try again.')
     }
-    await vault().projects.assertApp()
+    if (!whileLocked) await vault().projects.assertApp()
     signal?.throwIfAborted()
+    if (whileLocked) return ipc.invoke('local-mcp:control','restore-background-router',{config,accessToken})
     return accessToken === undefined
       ? ipc.invoke('local-mcp:control', 'start', config)
       : ipc.invoke('local-mcp:control', 'restore', { config, accessToken })
   })
 }
 
-export async function restoreMCPProfiles(signal: AbortSignal) {
+export async function restoreMCPProfiles(signal: AbortSignal, { whileLocked = false } = {}) {
   startupErrors.clear()
   const profiles = await readMCPProfiles()
   for (const profile of profiles) {
@@ -142,8 +151,9 @@ export async function restoreMCPProfiles(signal: AbortSignal) {
     const id = localMCPEndpointId(profile)
     if (!mcpProfileStartsAutomatically(profile) || !id) continue
     try {
+      if (whileLocked && !LocalMCPBackgroundRestoreSchema.safeParse({config:profileConfig(profile)}).success) continue
       const current = await window.electronAPI.invoke('local-mcp:control', 'status', id)
-      if (!current.running) await startSavedMCPProfile(profile, signal)
+      if (!current.running) await startSavedMCPProfile(profile, signal, whileLocked)
     } catch {
       if (!signal.aborted) startupErrors.add(id)
     }

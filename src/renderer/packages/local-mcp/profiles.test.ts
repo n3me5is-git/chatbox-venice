@@ -66,6 +66,22 @@ it('blocks restoration while locked and rejects changes to the permissions bound
   expect(startupErrors.has(app.endpointId!)).toBe(true)
 })
 
+it('restores a sealed background router before unlock and refuses a modified grant', async () => {
+  const router = {...app,keepWhileLocked:true,allowOperationsWhileLocked:true}
+  await saveMCPProfile(router,grant(router,32910),{autoStart:true,rememberToken:true})
+  const [profile] = await readMCPProfiles()
+  state.locked = true
+  await restoreMCPProfiles(signal(),{whileLocked:true})
+  expect(state.invoke).toHaveBeenCalledWith('local-mcp:control','restore-background-router',{
+    config:{...router,port:32910},accessToken:token,
+  })
+  state.invoke.mockClear()
+  state.profiles = [{...profile,permissions:{...profile.permissions,venice:true}}]
+  await restoreMCPProfiles(signal(),{whileLocked:true})
+  expect(state.invoke.mock.calls.some(call=>call[1]==='restore-background-router')).toBe(false)
+  expect(startupErrors.has(router.endpointId!)).toBe(true)
+})
+
 it('remembers a custom or empty token independently of auto-start, even after a manual stop', async () => {
   for (const accessToken of ['my-local.token', '']) {
     const endpoint = {...grant(app, 32910), accessToken}

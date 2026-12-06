@@ -76,3 +76,24 @@ it('admits granted advanced calls only for opt-in endpoints and closes storage a
   await f.invoke('local-mcp:control', 'stop-endpoint', grant.endpointId)
   expect(await f.invoke('local-mcp:control', 'background-access')).toBe(false)
 })
+
+it('keeps an approved Studio request through the lock transition and restores a saved router on its port', async () => {
+  const f = fixture()
+  const config = {...f.config, sessionId:'application', endpointId:crypto.randomUUID(), port:32911,
+    keepWhileLocked:true, allowOperationsWhileLocked:true,
+    permissions:{...defaultLocalMCPPermissions,venice:true},
+    application:LocalMCPApplicationSchema.parse({mode:'router',name:'Audio router',automaticStudio:true})}
+  const [grant, signal] = [await f.invoke('local-mcp:control','start',config), new AbortController().signal]
+  const response = state.backend.callTool(grant,'venice_studio',{action:'generate',kind:'speech'},'id',signal)
+  const studio = f.sender.send.mock.calls.at(-1)![1]
+  const listing = expect(state.backend.listTools(grant,signal)).rejects.toThrow('cancelled')
+  await f.invoke('local-mcp:control','suspend',true)
+  await listing
+  expect(f.sender.send).not.toHaveBeenCalledWith('local-mcp:request',expect.objectContaining({id:studio.id,operation:'cancel'}))
+  await f.invoke('local-mcp:reply',studio.id,{result:{id:'audio-ready'}})
+  await expect(response).resolves.toMatchObject({id:'audio-ready'})
+  await f.invoke('local-mcp:control','stop-all')
+  await expect(f.invoke('local-mcp:control','restore-background-router',{config:{...config,allowOperationsWhileLocked:false}})).rejects.toThrow('opted-in')
+  await expect(f.invoke('local-mcp:control','restore-background-router',{config})).resolves.toMatchObject({running:true,endpointId:config.endpointId})
+  await f.invoke('local-mcp:control','stop-all')
+})
