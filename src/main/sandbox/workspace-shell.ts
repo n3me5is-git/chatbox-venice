@@ -27,12 +27,12 @@ function docker(socketPath: string, method: string, route: string, signal: Abort
     const bytes = body === undefined ? undefined : Buffer.from(JSON.stringify(body))
     const req = request({ socketPath, path: api + route, method, signal,
       headers: bytes ? { 'Content-Type': 'application/json', 'Content-Length': bytes.length } : {} }, response => {
-      const chunks: Buffer[] = []
+      const chunks: Uint8Array[] = []
       let total = 0
       response.on('data', (chunk: Buffer) => {
         total += chunk.byteLength
         if (total > maximum) response.destroy(Error('Workspace command output exceeds the limit. Write large results to /workspace.'))
-        else chunks.push(chunk)
+        else chunks.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
       })
       response.on('error', reject)
       response.on('end', () => {
@@ -69,7 +69,7 @@ export function workspaceContainerConfig(root: string, id: string, command: stri
       Memory:1024**3, MemorySwap:1024**3, NanoCpus:2e9, PidsLimit:64,
       Mounts:[{Type:'bind',Source:root,Target:workspace,BindOptions:{Propagation:'rprivate',NonRecursive:true}}],
       Tmpfs:{'/tmp':'rw,nosuid,nodev,size=128m',...Object.fromEntries(privatePaths.map(name=>[workspace+'/'+name,'ro,nosuid,nodev,noexec,size=1m']))},
-      LogConfig:{Type:'local',Config:{'max-size':'1m','max-file':'1'}},
+      LogConfig:{Type:'local',Config:{'max-size':'1m','max-file':'2'}},
     },
   }
 }

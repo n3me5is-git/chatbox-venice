@@ -142,10 +142,11 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
       const key = `${sessionId}:${toolCallId}`; const active = inFlight.get(key); if (active) return active
       const work = (async () => {
         const prior = await saved(toolCallId); if (prior) return prior
-        const access=installedVaultFor(platform)?.projects;await access?.assertSession(sessionId);const protection=await access?.sessionScope(sessionId)||undefined
+        const projects=installedVaultFor(platform)?.projects;await projects?.assertSession(sessionId);const protection=await projects?.sessionScope(sessionId)||undefined
         assertSharedTurn(decisionSessionId,requester)
         const handle = await startImageGeneration({ protection, prompt: choice.prompt, model: { provider: 'venice', modelId: choice.modelId, ...(choice.extraBody ? { extraBody: choice.extraBody } : {}) }, imageGenerateNum: choice.count, aspectRatio: choice.aspectRatio, referenceImages: choice.referenceImages, source: { type: 'chatbox_cli', sessionId, toolCallId } }, { keepOnAppLock: access.keepOnAppLock, onRecordCreated: async record => {await (await import('@/packages/local-mcp/temporary')).registerTemporaryMCPImage(record,choice.referenceImages);await platform.setStoreValue(`venice:image-call:${sessionId}:${toolCallId}`, record.id)} })
-        void handle.completion.then(record => { if (record) queueImageTaskCompletion(record, { sessionId, toolCallId }, handle.startedAt) }).catch(error => queueImageTaskCompletionError(handle.recordId, handle.startedAt, { sessionId, toolCallId }, error))
+        if (access.external) void handle.completion.catch(()=>{})
+        else void handle.completion.then(record => { if (record) queueImageTaskCompletion(record, { sessionId, toolCallId }, handle.startedAt) }).catch(error => queueImageTaskCompletionError(handle.recordId, handle.startedAt, { sessionId, toolCallId }, error))
         return saved(toolCallId)
       })()
       inFlight.set(key, work); try { return await work } finally { inFlight.delete(key) }
