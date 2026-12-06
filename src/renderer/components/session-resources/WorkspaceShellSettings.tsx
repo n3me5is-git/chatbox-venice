@@ -1,33 +1,44 @@
-import { Alert, Button, Group, Stack, Text, TextInput } from '@mantine/core'
-import { useState } from 'react'
+import { Alert, Button, Group, Stack, Switch, Text } from '@mantine/core'
+import { useEffect, useState } from 'react'
 import type { FolderStatus } from '@shared/linked-folder'
 import { forkT as ft } from '@/i18n/fork'
 import platform from '@/platform'
 import { controlWorkspaceShell } from '@/packages/session-resources/workspace-shell'
 
 export function WorkspaceShellSettings({ sessionId, folder, onChange }: { sessionId: string; folder: FolderStatus; onChange: () => Promise<void> }) {
-  const [image,setImage]=useState('')
+  const [host,setHost]=useState('')
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
-  if(platform.type!=='desktop'||!folder.bindingId||folder.inherited)return null
+  useEffect(()=>{
+    if(platform.type!=='desktop')return
+    let active=true
+    void platform.getPlatform().then(value=>{if(active)setHost(value)}).catch(()=>{})
+    return ()=>{active=false}
+  },[])
+  if((host!=='win32'&&host!=='linux')||!folder.bindingId||folder.inherited)return null
   const bindingId=folder.bindingId
-  const setEnabled=async(enabled:boolean)=>{
+  const update=async(action:'enable'|'disable'|'add-folder'|'remove-folder',folderId?:string)=>{
     setBusy(true);setError('')
     try {
-      await controlWorkspaceShell(enabled?{sessionId,bindingId,action:'enable',image:image.trim()}:{sessionId,bindingId,action:'disable'})
+      if(action==='remove-folder'){
+        if(!folderId)return
+        await controlWorkspaceShell({sessionId,bindingId,action,folderId})
+      }else await controlWorkspaceShell({sessionId,bindingId,action})
       await onChange()
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error))
     } finally { setBusy(false) }
   }
   return <Stack gap="xs">
-    <Text fw={600} size="sm">{ft('Isolated workspace shell')}</Text>
-    <Text size="xs" c="dimmed">{ft('Uses a local Docker Engine in Linux-container mode. Only the linked folder is mounted. Choose a trusted local image with sh, timeout and the tools you need.')}</Text>
+    <Switch label={ft('Isolated workspace shell')} checked={!!folder.shell} disabled={busy}
+      onChange={event=>void update(event.currentTarget.checked?'enable':'disable')}/>
+    <Text size="xs" c="dimmed">{ft(host==='win32'?'PowerShell starts in the linked project folder. Windows isolates the command and its child processes.':'Bash starts in the linked project folder and runs in a local bubblewrap sandbox.')}</Text>
+    <Text size="xs" c="dimmed">{ft('Chat approval settings apply inside the sandbox. Only explicitly granted folders are writable in addition to the project.')}</Text>
     {error&&<Alert color="red" role="alert">{ft(error)}</Alert>}
-    {folder.shellImage
-      ? <Group justify="space-between"><Text size="sm" style={{overflowWrap:'anywhere'}}>{folder.shellImage.name}</Text>
-          <Button size="xs" variant="default" loading={busy} onClick={()=>void setEnabled(false)}>{ft('Disable workspace shell')}</Button></Group>
-      : <><TextInput label={ft('Local tool image')} placeholder="media-tools:local" maxLength={256} value={image} onChange={event=>setImage(event.currentTarget.value)}/>
-        <Button size="xs" variant="light" disabled={!image.trim()} loading={busy} onClick={()=>void setEnabled(true)}>{ft('Enable workspace shell for this chat')}</Button></>}
+    {folder.shell&&<>
+      {folder.shell.folders.map(grant=><Group key={grant.id} justify="space-between" wrap="nowrap"><Text size="sm" style={{overflowWrap:'anywhere'}}>{grant.name}</Text>
+        <Button size="xs" variant="subtle" disabled={busy} onClick={()=>void update('remove-folder',grant.id)}>{ft('Revoke access')}</Button></Group>)}
+      <Button size="xs" variant="light" disabled={busy||folder.shell.folders.length>=4} onClick={()=>void update('add-folder')}>{ft('Authorize another folder')}</Button>
+    </>}
   </Stack>
 }

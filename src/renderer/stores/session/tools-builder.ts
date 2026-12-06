@@ -392,7 +392,7 @@ export async function buildToolsForSession(
     typeof window !== 'undefined' && window.electronAPI
     ? await (await import('@/packages/session-resources/linked-folder')).linkedFolderOperation({
         sessionId: options.sessionId, action: 'status',
-      }).catch(() => ({ linked: true } as const))
+      }).catch(() => ({ linked: true, shell: undefined } as const))
     : undefined
   let instructions = includeAgentTools
     ? `## Context Management
@@ -454,10 +454,19 @@ When you create a Git commit that includes code changes, append this exact trail
   if (includeAgentTools) {
     tools = { ...mcpController.getAvailableTools() }
   }
-  if (linkedWorkspace?.linked && options.sessionId && requester === 'owner') {
+  if (linkedWorkspace?.linked && linkedWorkspace.shell && options.sessionId && requester === 'owner') {
+    const nativeHost = commandPlatform ?? await platform.getPlatform()
+    const sessionId = options.sessionId
+    const settings = options.sessionSettings
     const { workspaceShellTool } = await import('@/packages/session-resources/workspace-shell')
-    const shell = workspaceShellTool(options.sessionId, linkedWorkspace, commandApprovalMode)
-    if (shell) tools.workspace_shell = shell
+    if (nativeHost === 'win32' || nativeHost === 'linux') {
+      const shell = workspaceShellTool(sessionId, linkedWorkspace, nativeHost === 'win32' ? 'powershell' : 'bash', commandApprovalMode, settings && {
+        userContext: messages.filter(message=>message.role==='user').slice(-3).map(message=>getMessageText(message,true,false).slice(0,500)).join('\n'),
+        generateExplanation: (command, context, onStream, signal) =>
+          generateCommandExplanation(settings, sessionId, command, context, onStream, signal),
+      })
+      if (shell) tools.workspace_shell = shell
+    }
   }
 
   // Web search: works independently of agent mode

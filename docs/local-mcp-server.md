@@ -4,6 +4,8 @@ Chatbox Venice can serve trusted local MCP clients using Streamable HTTP. **Sett
 
 An existing single-chat endpoint exposes the selected workspace, saved generations, explicitly supplied text-model requests and optionally its agents. It does **not** provide a conversation send/read tool. The app-wide endpoint adds an explicit conversation grant for that purpose.
 
+The optional workspace shell belongs to the owner’s local Work Mode chat. A linked project uses native Windows PowerShell with AppContainer or Bash with bubblewrap on Linux. The session’s command approval mode controls confirmation within that boundary. The owner can add and revoke other folders from the linked-workspace settings. A folder change invalidates pending command approvals. Workspace shells have no MCP entry point.
+
 ## Access tokens
 
 When configuring a stopped endpoint, edit the bearer token or select **Regenerate token**. Enable **Keep the same token across restarts** to reuse the port and save the token with device encryption. Editing the field enables persistence, which you can turn off before starting. A manual stop turns off automatic startup and preserves your token choice. Profiles saved with automatic startup in earlier releases retain their existing credential.

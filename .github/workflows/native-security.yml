@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['native/**', 'scripts/configure-fork-android.mjs', 'scripts/build-windows-security.ps1', '.github/workflows/native-security.yml']
+    paths: ['native/**', 'scripts/configure-fork-android.mjs', 'scripts/build-windows-security.ps1', 'scripts/test-windows-workspace-shell.ps1', '.github/workflows/native-security.yml']
   pull_request:
-    paths: ['native/**', 'scripts/configure-fork-android.mjs', 'scripts/build-windows-security.ps1', '.github/workflows/native-security.yml']
+    paths: ['native/**', 'scripts/configure-fork-android.mjs', 'scripts/build-windows-security.ps1', 'scripts/test-windows-workspace-shell.ps1', '.github/workflows/native-security.yml']
 permissions:
   contents: read
 concurrency:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
-    name: Compile Windows Hello desktop integration
+    name: Windows Hello integration and native PowerShell isolation
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -24,6 +24,7 @@ jobs:
           $result=& ./release/app/dist/native/windows/vault-consent.exe --check
           if ($LASTEXITCODE -ne 0 -or $result -notmatch '^\d+$') { throw 'Invalid Windows Hello API probe' }
           Write-Host 'Windows Hello helper responded; device enrollment is not expected on a hosted runner.'
+      - run: ./scripts/test-windows-workspace-shell.ps1
   android:
     name: Compile Android Keystore and biometric plugin
     runs-on: ubuntu-latest

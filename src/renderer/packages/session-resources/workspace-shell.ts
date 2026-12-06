@@ -1,9 +1,9 @@
 import { tool } from 'ai'
 import { z } from 'zod'
-import type { CommandApprovalMode } from '@shared/types/command-execution'
+import type { CommandApprovalMode, RunCommandShell } from '@shared/types/command-execution'
 import type { FolderStatus } from '@shared/linked-folder'
-import type { WorkspaceShellRequest } from '@shared/workspace-shell'
-import { requestUserExecApproval, UserExecApprovalPausedError } from '@/packages/user-exec-approval'
+import { MAX_WORKSPACE_COMMAND, type WorkspaceShellRequest } from '@shared/workspace-shell'
+import { requestUserExecApproval, UserExecApprovalPausedError, type ExplanationContext } from '@/packages/user-exec-approval'
 import { vaultRuntimeFor } from '@/packages/vault/runtime'
 import platform from '@/platform'
 import { linkedFolderOperation } from './linked-folder'
@@ -20,28 +20,29 @@ export async function controlWorkspaceShell(request: WorkspaceShellRequest, sign
   return result
 }
 
-export function workspaceShellTool(sessionId: string, linked: FolderStatus, approval: CommandApprovalMode) {
-  const bindingId=linked.bindingId, imageId=linked.shellImage?.id
-  if(!bindingId || !imageId || linked.inherited) return undefined
-  const approvalScope='linked workspace '+bindingId+' '+imageId
+export function workspaceShellTool(sessionId: string, linked: FolderStatus, shell: RunCommandShell, approval: CommandApprovalMode, assessment?: ExplanationContext) {
+  const bindingId=linked.bindingId, scope=linked.shell
+  if(!bindingId || !scope || linked.inherited) return undefined
+  const approvalScope=(linked.name || 'Linked workspace')+' ['+scope.revision+']'
+  const granted = scope.folders.map((folder,index)=>'CHATBOX_EXTRA_'+(index+1)+' ('+folder.name+')').join(', ')
   return tool({
-    description:'Run a POSIX shell command in this chat’s isolated Linux tool container. The selected folder is mounted at /workspace. Use ffmpeg, Python or other programs installed in the selected image. Use relative output paths in /workspace and inspect exitCode. Network, private Chatbox data and other host folders are unavailable.',
-    inputSchema:z.object({command:z.string().trim().min(1).max(64_000)}).strict(),
+    description:'Run a '+shell+' command in the native sandbox. It starts in the linked project directory. Use relative paths for the project. Network access is blocked. Available extra folders: '+(granted||'none')+'. Use '+(shell==='powershell'?'Extra1:\\ or $env:CHATBOX_EXTRA_1':'"$CHATBOX_EXTRA_1"')+' to refer to an extra folder when granted. If access is blocked, ask the owner to add that folder in the workspace settings.',
+    inputSchema:z.object({command:z.string().trim().min(1).max(MAX_WORKSPACE_COMMAND)}).strict(),
     execute:async({command}, options)=>{
       const signal=options.abortSignal
       signal?.throwIfAborted()
       const current=await linkedFolderOperation({sessionId,action:'status'})
-      if(current.bindingId!==bindingId||current.shellImage?.id!==imageId||current.inherited)throw Error('The linked workspace or shell image changed.')
+      if(current.bindingId!==bindingId||current.shell?.revision!==scope.revision||current.inherited)throw Error('The linked workspace or its granted folders changed.')
       const review=options as typeof options & {approved?:boolean;approvalWorkdir?:string}
       if(approval!=='full_access'&&!(review.approved && review.approvalWorkdir===approvalScope)){
         if(approval==='always_ask')throw new UserExecApprovalPausedError(options.toolCallId,command,undefined,undefined,approvalScope)
-        await requestUserExecApproval(options.toolCallId,command,undefined,signal,approvalScope)
+        await requestUserExecApproval(options.toolCallId,command,assessment,signal,approvalScope)
       }
       signal?.throwIfAborted()
       const cancel=()=>{void window.electronAPI.invoke('session-shell:control',{action:'cancel',sessionId,callId:options.toolCallId}).catch(()=>{})}
       signal?.addEventListener('abort',cancel,{once:true})
       try {
-        return await controlWorkspaceShell({action:'run',sessionId,bindingId,imageId,command,callId:options.toolCallId}, signal)
+        return await controlWorkspaceShell({action:'run',sessionId,bindingId,revision:scope.revision,command,callId:options.toolCallId}, signal)
       } finally {
         signal?.removeEventListener('abort',cancel)
       }

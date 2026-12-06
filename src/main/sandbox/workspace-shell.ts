@@ -1,104 +1,136 @@
-import { request } from 'node:http'
-import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
-import { lstat } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { constants } from 'node:fs'
+import { access, lstat, readFile, readdir, realpath } from 'node:fs/promises'
 import path from 'node:path'
-import type { WorkspaceShellImage } from '../../shared/workspace-shell'
 
-const api = '/v1.45'
-const containerId = /^[a-f0-9]{64}$/
-const imageId = /^sha256:[a-f0-9]{64}$/
-const privatePaths = ['.chatbox', '.rag-collection']
-const workspace = '/workspace'
+const privateDirectories = ['.chatbox', '.rag-collection']
+const maximumOutput = 24_000
+const executableName = 'workspace-shell.exe'
 
-async function dockerSocket(): Promise<string> {
-  if (process.platform === 'win32') return '\\\\.\\pipe\\docker_engine'
-  const sockets = process.platform === 'darwin'
-    ? [path.join(homedir(), '.docker/run/docker.sock'), '/var/run/docker.sock']
-    : ['/var/run/docker.sock']
-  for (const socket of sockets) {
-    if ((await lstat(socket).catch(() => undefined))?.isSocket()) return socket
+async function localExecutable(candidates: string[]) {
+  for (const candidate of candidates) {
+    if (await access(candidate, constants.X_OK).then(() => true, () => false)) return candidate
   }
-  throw Error('Start a local Docker Engine to use the isolated workspace shell.')
+  throw Error('The native workspace sandbox is unavailable.')
 }
 
-function docker(socketPath: string, method: string, route: string, signal: AbortSignal, body?: unknown, maximum = 1024 * 1024) {
-  return new Promise<Buffer>((resolve, reject) => {
-    const bytes = body === undefined ? undefined : Buffer.from(JSON.stringify(body))
-    const req = request({ socketPath, path: api + route, method, signal,
-      headers: bytes ? { 'Content-Type': 'application/json', 'Content-Length': bytes.length } : {} }, response => {
-      const chunks: Uint8Array[] = []
-      let total = 0
-      response.on('data', (chunk: Buffer) => {
-        total += chunk.byteLength
-        if (total > maximum) response.destroy(Error('Workspace command output exceeds the limit. Write large results to /workspace.'))
-        else chunks.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
-      })
-      response.on('error', reject)
-      response.on('end', () => {
-        const output = Buffer.concat(chunks)
-        const status = response.statusCode || 500
-        if (status >= 200 && status < 300) return resolve(output)
-        const error = Error('Local Docker operation failed (HTTP ' + status + '): ' + output.toString().slice(0, 1000))
-        reject(Object.assign(error, { status }))
-      })
+export async function assertWorkspaceShellAvailable() {
+  if (process.platform === 'win32') {
+    const development = path.resolve(__dirname, '../native/windows', executableName)
+    if (!process.resourcesPath) return localExecutable([development])
+    const packaged = path.join(process.resourcesPath, 'app.asar.unpacked', 'dist', 'native', 'windows', executableName)
+    return localExecutable([packaged, development])
+  }
+  if (process.platform === 'linux') return localExecutable(['/usr/bin/bwrap', '/bin/bwrap'])
+  throw Error('The native workspace shell is available on Windows and Linux.')
+}
+
+const inside = (parent: string, child: string) => {
+  const relative = path.relative(parent, child)
+  return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))
+}
+
+export async function workspaceShellRoots(roots: string[], applicationData: string) {
+  const canonical: string[] = []
+  const appData = await realpath(applicationData)
+  for (const input of roots) {
+    if (!path.isAbsolute(input) || (await lstat(input)).isSymbolicLink()) throw Error('Choose a local project directory.')
+    const root = await realpath(input)
+    if (!(await lstat(root)).isDirectory() || root === path.parse(root).root || inside(root, appData) || inside(appData, root)) {
+      throw Error('Choose a project directory outside Chatbox application storage.')
+    }
+    if (canonical.some(other => inside(root, other) || inside(other, root))) throw Error('Workspace shell folders cannot overlap.')
+    canonical.push(root)
+  }
+  return canonical
+}
+
+export const linuxWorkspaceDirectory = (index: number) => index ? '/granted/' + index : '/workspace'
+
+export function linuxWorkspaceArguments(roots: string[], runtime: string[], masks: string[], command: string) {
+  return [
+    '--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
+    '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
+    '--setenv', 'HOME', '/tmp', '--setenv', 'TMPDIR', '/tmp', '--setenv', 'LANG', 'C.UTF-8',
+    '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--dir', '/granted',
+    ...runtime.flatMap(p => ['--ro-bind', p, p]),
+    ...roots.flatMap((root, index) => {
+      const mount = linuxWorkspaceDirectory(index)
+      const name = index ? 'CHATBOX_EXTRA_' + index : 'CHATBOX_WORKSPACE'
+      return ['--bind', root, mount, '--setenv', name, mount]
+    }),
+    ...masks.flatMap(mask => ['--perms', '0000', '--tmpfs', mask]),
+    '--chdir', '/workspace', '--', '/bin/bash', '--noprofile', '--norc', '-c', command,
+  ]
+}
+
+async function linuxArguments(roots: string[], command: string, signal: AbortSignal) {
+  const mountInfo = await readFile('/proc/self/mountinfo', 'utf8')
+  const mounts = mountInfo.split('\n').filter(Boolean).map(line => line.split(' ')[4].replace(/\\([0-7]{3})/g, (_, value) => String.fromCharCode(parseInt(value, 8))))
+  const masks: string[] = []
+  for (const [index, root] of roots.entries()) {
+    if (mounts.some(mount => mount !== root && inside(root, mount))) throw Error('Workspace shell folders cannot contain nested mounts.')
+    for (const name of privateDirectories) {
+      const item = await lstat(path.join(root, name)).catch(error => { if (error.code !== 'ENOENT') throw error })
+      if (!item) continue
+      if (!item.isDirectory() || item.isSymbolicLink()) throw Error('Invalid reserved directory in linked workspace.')
+      masks.push(linuxWorkspaceDirectory(index) + '/' + name)
+    }
+    // A hard-linked regular file can have another pathname on the host. A bind
+    // mount alone does not isolate writes through that shared inode.
+    const pending = [root]
+    while (pending.length) {
+      signal.throwIfAborted()
+      const current = pending.pop()!
+      const entries = await readdir(current, { withFileTypes: true })
+      for (const entry of entries) {
+        const file = path.join(current, entry.name)
+        if (current === root && privateDirectories.includes(entry.name)) continue
+        if (entry.isDirectory()) pending.push(file)
+        else if (entry.isFile() && (await lstat(file)).nlink !== 1) throw Error('Workspace shell folders cannot contain hard-linked files.')
+        else if (!entry.isFile() && !entry.isSymbolicLink()) throw Error('Workspace shell folders cannot contain sockets, devices or pipes.')
+      }
+    }
+  }
+  const system = ['/usr', '/bin', '/lib', '/lib64', '/etc/ld.so.cache', '/etc/alternatives']
+  const available = await Promise.all(system.map(value => access(value).then(() => value, () => undefined)))
+  return linuxWorkspaceArguments(roots, available.filter(value => value !== undefined), masks, command)
+}
+
+export async function runWorkspaceShell(roots: string[], command: string, caller: AbortSignal, authorize: () => void) {
+  const signal = AbortSignal.any([caller, AbortSignal.timeout(120_000)])
+  const executable = await assertWorkspaceShellAvailable()
+  const windows = process.platform === 'win32'
+  const args = windows ? roots : await linuxArguments(roots, command, signal)
+  signal.throwIfAborted()
+  authorize()
+  return new Promise<{ exitCode: number | null; output: string; workdir: string }>((resolve, reject) => {
+    const child = spawn(executable, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    let output = ''
+    const append = (value: string) => { output = (output + value).slice(-maximumOutput) }
+    const spool = (stream: typeof child.stdout) => {
+      stream.setEncoding('utf8')
+      stream.on('data', append)
+    }
+    spool(child.stdout)
+    spool(child.stderr)
+    const cancel = () => {
+      if (windows) {
+        // EOF asks the Windows broker to terminate its job and revoke ACLs.
+        child.stdin.end()
+      } else child.kill('SIGKILL')
+    }
+    child.stdin.on('error', () => {})
+    child.once('error', reject)
+    child.once('close', exitCode => {
+      signal.removeEventListener('abort', cancel)
+      if (signal.aborted) { reject(signal.reason); return }
+      resolve({ exitCode, output, workdir: windows ? roots[0] : '/workspace' })
     })
-    req.on('error', reject)
-    req.end(bytes)
+    signal.addEventListener('abort', cancel, { once: true })
+    if (windows) child.stdin.write(Buffer.from(command, 'utf8').toString('base64') + '\n')
+    else child.stdin.end()
+    if (signal.aborted) cancel()
   })
 }
 
-export async function inspectWorkspaceImage(name: string, signal = AbortSignal.timeout(6000)): Promise<WorkspaceShellImage> {
-  const socket = await dockerSocket()
-  const info = JSON.parse((await docker(socket,'GET','/images/'+encodeURIComponent(name)+'/json',signal)).toString())
-  if (info.Os !== 'linux' || typeof info.Id !== 'string' || !imageId.test(info.Id) || Object.keys(info.Config?.Volumes ?? {}).length) {
-    throw Error('Choose a locally installed Linux tool image without declared volumes.')
-  }
-  return { name, id: info.Id }
-}
-
-export function workspaceContainerConfig(root: string, id: string, command: string) {
-  if (!path.isAbsolute(root) || root === path.parse(root).root || !imageId.test(id)) throw Error('Invalid linked workspace or image')
-  const uid=process.getuid?.()||1000, gid=process.getgid?.()||1000
-  return {
-    Image: id, User: uid+':'+gid, Tty: true, WorkingDir: workspace, NetworkDisabled: true,
-    Entrypoint: ['/bin/sh','-c','exec timeout -k 2 120 /bin/sh -c "$1"','workspace-shell'],
-    Cmd: [command], Env: ['HOME=/tmp','TMPDIR=/tmp'],
-    HostConfig: {
-      NetworkMode:'none', ReadonlyRootfs:true, CapDrop:['ALL'], SecurityOpt:['no-new-privileges'],
-      Memory:1024**3, MemorySwap:1024**3, NanoCpus:2e9, PidsLimit:64,
-      Mounts:[{Type:'bind',Source:root,Target:workspace,BindOptions:{Propagation:'rprivate',NonRecursive:true}}],
-      Tmpfs:{'/tmp':'rw,nosuid,nodev,size=128m',...Object.fromEntries(privatePaths.map(name=>[workspace+'/'+name,'ro,nosuid,nodev,noexec,size=1m']))},
-      LogConfig:{Type:'local',Config:{'max-size':'1m','max-file':'2'}},
-    },
-  }
-}
-
-export async function runWorkspaceShell(root: string, image: WorkspaceShellImage, command: string, caller: AbortSignal, authorize: () => void) {
-  const signal = AbortSignal.any([caller, AbortSignal.timeout(135_000)])
-  const socket = await dockerSocket()
-  for (const name of privatePaths) {
-    const stat=await lstat(path.join(root,name)).catch(error=>{if(error.code!=='ENOENT')throw error})
-    if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw Error('Invalid reserved directory in linked workspace.')
-  }
-  const name = 'chatbox-work-' + randomUUID()
-  let created: string | undefined
-  try {
-    authorize()
-    // Let creation settle before cleanup even if cancelled. No command starts until authorization is checked again.
-    const reply = await docker(socket,'POST','/containers/create?name='+name,AbortSignal.timeout(10_000),workspaceContainerConfig(root,image.id,command))
-    created = JSON.parse(reply.toString()).Id
-    if (!created || !containerId.test(created)) throw Error('Invalid local container identity.')
-    signal.throwIfAborted()
-    authorize()
-    await docker(socket,'POST','/containers/'+created+'/start',signal)
-    const status = JSON.parse((await docker(socket,'POST','/containers/'+created+'/wait',signal)).toString())
-    const output = await docker(socket,'GET','/containers/'+created+'/logs?stdout=true&stderr=true&tail=400',signal,undefined,256*1024)
-    return { exitCode: status.StatusCode as number, output: output.toString().slice(-24_000), workdir:workspace }
-  } finally {
-    const ref=created&&containerId.test(created)?created:name
-    await docker(socket,'DELETE','/containers/'+ref+'?force=true&v=true',AbortSignal.timeout(10_000)).catch(error=>{
-      if(error.status!==404)throw Error('Could not remove the isolated workspace container. Check the local Docker Engine.',{cause:error})
-    })
-  }
-}

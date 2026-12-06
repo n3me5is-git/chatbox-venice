@@ -6,9 +6,10 @@ import {KNOWLEDGE_BASE_MAX_FILE_SIZE,KNOWLEDGE_SOURCE_CHUNK_BYTES,KNOWLEDGE_SOUR
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, opendir, realpath, readFile, writeFile, mkdir, unlink } from 'node:fs/promises'
 import { folderIdentity, linkedPath, collectionDatabasePath, type FolderRequest, type FolderReply } from '../../shared/linked-folder'
-import type { WorkspaceShellImage } from '../../shared/workspace-shell'
 async function sourceDigest(target:string,maximum:number){const hash=createHash('sha256');let bytes=0;for await(const chunk of createReadStream(target,{highWaterMark:65536})){try{bytes+=chunk.length;if(bytes>maximum)throw Error(maximum===KNOWLEDGE_BASE_MAX_FILE_SIZE?KNOWLEDGE_SOURCE_TOO_LARGE:'Session files must not exceed 10 MB');hash.update(chunk)}finally{chunk.fill(0)}}return {bytes,hash:hash.digest('hex')}}
-type Binding={root:string;token:string;parent?:string;parentToken?:string;database?:boolean;staged?:boolean;shellImage?:WorkspaceShellImage}
+type ShellFolder={id:string;root:string}
+type ShellGrant={revision:string;folders:ShellFolder[]}
+type Binding={root:string;token:string;parent?:string;parentToken?:string;database?:boolean;staged?:boolean;shell?:ShellGrant}
 const view=(bytes:{buffer:ArrayBufferLike;byteOffset:number;byteLength:number})=>new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength)
 const digest=(bytes:{buffer:ArrayBufferLike;byteOffset:number;byteLength:number})=>createHash('sha256').update(view(bytes)).digest('hex')
 /** Only the native picker grants roots. Generated code never receives this API. */
@@ -24,9 +25,9 @@ export class LinkedFolderBroker {
       if (this.binding(id) !== binding) throw Error('The linked workspace changed.')
     }
     authorize()
-    return { root, image:binding.shellImage, authorize, configure:(image?:WorkspaceShellImage)=>{
+    return { root, shell:binding.shell, authorize, configure:(folders?:ShellFolder[])=>{
       authorize()
-      this.bindings[id]={...binding,shellImage:image}
+      this.bindings[id]={...binding,shell:folders && {revision:randomUUID(),folders}}
       this.save()
     } }
   }
@@ -38,7 +39,8 @@ export class LinkedFolderBroker {
     if(input.action==='unlink'){delete this.bindings[id];delete this.bindings[':pending:'+id];this.save();return {linked:false}}
     if(id.startsWith('knowledge-')&&!['status','pick','unlink','list','read','read-chunk','locate-source','database-list','database-read','database-write','database-remove','database-adopt','database-abandon'].includes(input.action))throw Error('Knowledge source folders are read-only')
     if(input.action==='inherit'){const parentId=folderIdentity(input.parentId||'');if(parentId===id)throw Error('Invalid child workspace');if(parentId.startsWith('knowledge-'))throw Error('Knowledge source folders are read-only');const parent=this.binding(parentId);if(!parent)return {linked:false};const root=await this.resolve(parentId);const parts=['.chatbox','agents',id];let target=root;for(const part of parts){target=path.join(target,part);await mkdir(target).catch(error=>{if(error.code!=='EEXIST')throw error});if((await lstat(target)).isSymbolicLink()||!(await lstat(target)).isDirectory())throw Error('Invalid child workspace folder')}this.bindings[id]={root:await realpath(target),token:randomUUID(),parent:parentId,parentToken:parent.token};this.save();return this.operation({sessionId:id,action:'status'})}
-    const binding=this.selected(id,input.bindingId);if(!binding)return {linked:false};const status={linked:true,name:path.basename(binding.root),inherited:!!binding.parent,bindingId:binding.token,databaseWritable:!!binding.database,staged:!!binding.staged,shellImage:binding.shellImage};if(input.bindingId&&input.bindingId!==binding.token)throw Error('Linked folder changed')
+    const binding=this.selected(id,input.bindingId);if(!binding)return {linked:false};const status={linked:true,name:path.basename(binding.root),inherited:!!binding.parent,bindingId:binding.token,databaseWritable:!!binding.database,staged:!!binding.staged,
+      shell:binding.shell && {revision:binding.shell.revision,folders:binding.shell.folders.map(({id,root})=>({id,name:path.basename(root)}))}};if(input.bindingId&&input.bindingId!==binding.token)throw Error('Linked folder changed')
     if(input.action==='status'){await this.resolve(id,undefined,false,false,binding.token);return status}
     if (input.action === 'locate-source') {
       if (!/^knowledge-[1-9][0-9]*$/.test(id) || !input.bindingId || binding.staged ||

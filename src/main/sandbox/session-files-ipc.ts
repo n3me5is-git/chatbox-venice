@@ -1,10 +1,11 @@
 import { app, ipcMain, dialog, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { store } from '../store-node'
 import { LinkedFolderBroker } from './linked-folder'
 import type { FolderRequest } from '../../shared/linked-folder'
 import { sessionDiskFiles, type SessionFilesRequest } from './session-files'
 import { WorkspaceShellRequest } from '../../shared/workspace-shell'
-import { inspectWorkspaceImage, runWorkspaceShell } from './workspace-shell'
+import { assertWorkspaceShellAvailable, runWorkspaceShell, workspaceShellRoots } from './workspace-shell'
 
 function assertWorkspaceCaller(event: IpcMainInvokeEvent) {
   const frame=event.senderFrame, main=event.sender.mainFrame
@@ -41,10 +42,27 @@ export function registerSessionFileIPC(window: () => BrowserWindow | null){
     if(shellSuspended)throw Error('Unlock Chatbox to use the workspace shell.')
     if(input.action!=='run'){
       const target=await folders.shellTarget(input.sessionId,input.bindingId)
-      const image=input.action==='enable'?await inspectWorkspaceImage(input.image):undefined
+      let updated = target.shell?.folders
+      if(input.action==='enable'){
+        await assertWorkspaceShellAvailable()
+        await workspaceShellRoots([target.root],app.getPath('userData'))
+        updated ??= []
+      }else if(input.action==='disable'){
+        updated=undefined
+      }else if(input.action==='add-folder'){
+        if(!updated)throw Error('Enable the workspace shell first.')
+        if(updated.length>=4)throw Error('Up to four additional folders can be authorized.')
+        const selection=await dialog.showOpenDialog({properties:['openDirectory']})
+        if(selection.canceled || !selection.filePaths[0])return
+        const granted=await workspaceShellRoots([target.root,...updated.map(folder=>folder.root),selection.filePaths[0]],app.getPath('userData'))
+        updated=[...updated,{id:randomUUID(),root:granted[granted.length-1]}]
+      }else{
+        if(!updated)throw Error('Enable the workspace shell first.')
+        updated=updated.filter(folder=>folder.id!==input.folderId)
+      }
       if(shellSuspended)throw Error('Unlock Chatbox to configure the workspace shell.')
       cancelShell(input.sessionId)
-      target.configure(image)
+      target.configure(updated)
       return
     }
     if(shellRuns.has(input.sessionId))throw Error('A command is already running in this workspace.')
@@ -58,8 +76,9 @@ export function registerSessionFileIPC(window: () => BrowserWindow | null){
         target.authorize()
       }
       authorize()
-      if(!target.image || target.image.id!==input.imageId)throw Error('The workspace shell is disabled or its image changed.')
-      return await runWorkspaceShell(target.root,target.image,input.command,controller.signal,authorize)
+      if(!target.shell || target.shell.revision!==input.revision)throw Error('The workspace shell is disabled or its granted folders changed.')
+      const roots=await workspaceShellRoots([target.root,...target.shell.folders.map(folder=>folder.root)],app.getPath('userData'))
+      return await runWorkspaceShell(roots,input.command,controller.signal,authorize)
     }
     finally { shellRuns.delete(input.sessionId) }
   })

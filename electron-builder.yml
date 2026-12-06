@@ -20,6 +20,7 @@ electronLanguages:
 asar: true
 asarUnpack:
   - "**/*.{node,dll}"
+  - "dist/native/windows/workspace-shell.exe"
   - "**/node_modules/libsql/**"
 files:
   - "dist"
