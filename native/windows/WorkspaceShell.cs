@@ -14,6 +14,7 @@ using Microsoft.Win32.SafeHandles;
 internal static class WorkspaceShell
 {
     private static readonly string[] Reserved = { ".chatbox", ".rag-collection" };
+    private static readonly bool TraceEnabled = Environment.GetEnvironmentVariable("CHATBOX_WORKSPACE_BROKER_TRACE") == "1";
     private static volatile bool cancelled;
 
     private static int Main(string[] roots)
@@ -44,6 +45,7 @@ internal static class WorkspaceShell
                     }
                     ValidateTree(root);
                 }
+                Trace("Validated workspace folders");
                 return Run(roots, command);
             }
             finally { foreach (var directory in directories) directory.Dispose(); }
@@ -100,6 +102,7 @@ internal static class WorkspaceShell
         string package = "Chatbox.Workspace." + Guid.NewGuid().ToString("N");
         IntPtr packageSid;
         Marshal.ThrowExceptionForHR(CreateAppContainerProfile(package, "Chatbox workspace command", "Temporary isolated shell", IntPtr.Zero, 0, out packageSid));
+        Trace("Created the temporary Windows profile");
         var sid = new SecurityIdentifier(packageSid);
         var touched = new List<string>();
         var reservedAcl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -128,6 +131,7 @@ internal static class WorkspaceShell
                 Directory.SetAccessControl(root, grant);
             }
             if (cancelled) return 125;
+            Trace("Applied temporary folder permissions");
             return ExecutePowerShell(roots, command, sid);
         }
         finally
@@ -155,6 +159,7 @@ internal static class WorkspaceShell
                 catch (Exception) { cleaned = false; }
             }
             int removed = DeleteAppContainerProfile(package);
+            Trace("Restored folder permissions and removed the temporary profile");
             FreeSid(packageSid);
             if (!cleaned || removed < 0)
                 throw new IOException("Windows could not remove all temporary workspace permissions.");
@@ -231,8 +236,10 @@ internal static class WorkspaceShell
                 const uint flags = 0x08080404;  // NO_WINDOW | EXTENDED_STARTUPINFO | UNICODE_ENVIRONMENT | SUSPENDED
                 Check(CreateProcess(shell, new StringBuilder("\"" + shell + "\" -NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded),
                     IntPtr.Zero, IntPtr.Zero, true, flags, env, roots[0], ref startup, out process), "Launch PowerShell in Windows AppContainer");
+                Trace("Created the Windows PowerShell process");
                 Check(AssignProcessToJobObject(job, process.Process), "Isolate the PowerShell process tree");
                 Check(ResumeThread(process.Thread) != UInt32.MaxValue, "Start isolated PowerShell");
+                Trace("Started PowerShell inside its process job");
                 int start = Environment.TickCount;
                 while (WaitForSingleObject(process.Process, 200) == 258)
                 {
@@ -282,6 +289,10 @@ internal static class WorkspaceShell
         IntPtr pointer = Marshal.AllocHGlobal(Marshal.SizeOf(value));
         Marshal.StructureToPtr(value, pointer, false);
         return pointer;
+    }
+    private static void Trace(string message)
+    {
+        if (TraceEnabled) Console.Error.WriteLine(message);
     }
     private static void Check(bool success, string operation)
     {

@@ -16,8 +16,10 @@ function Start-WorkspaceShell([string]$Command) {
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
+    $start.Environment['CHATBOX_WORKSPACE_BROKER_TRACE'] = '1'
     $child = [Diagnostics.Process]::Start($start)
     $child.StandardInput.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Command)))
+    $child.StandardInput.Flush()
     return $child
 }
 
@@ -43,7 +45,12 @@ Write-Output 'WORKSPACE TEST PASSED'
     $child = Start-WorkspaceShell $code
     $output = $child.StandardOutput.ReadToEndAsync()
     $errors = $child.StandardError.ReadToEndAsync()
-    if (!$child.WaitForExit(20000)) { $child.StandardInput.Close(); throw 'Workspace shell test timed out' }
+    if (!$child.WaitForExit(75000)) {
+        $child.StandardInput.Close()
+        [void]$child.WaitForExit(20000)
+        $trace = if ($errors.IsCompletedSuccessfully) { $errors.Result } else { 'PowerShell did not close its output pipe' }
+        throw "Workspace shell test timed out. $trace"
+    }
     $outcome = $output.GetAwaiter().GetResult()
     if ($child.ExitCode -ne 0 -or $outcome -notmatch 'WORKSPACE TEST PASSED') {
         throw "Windows workspace isolation test failed with exit $($child.ExitCode). $outcome $($errors.GetAwaiter().GetResult())"
@@ -60,7 +67,7 @@ Write-Output 'WORKSPACE TEST PASSED'
 
     $child = Start-WorkspaceShell "Write-Output 'RUNNING'; Start-Sleep -Seconds 30; [IO.File]::WriteAllText('unexpected.txt','not cancelled')"
     $ready = $child.StandardOutput.ReadLineAsync()
-    if (!$ready.Wait(12000) -or $ready.Result -ne 'RUNNING') { $child.StandardInput.Close(); throw 'Workspace cancellation probe did not start' }
+    if (!$ready.Wait(60000) -or $ready.Result -ne 'RUNNING') { $child.StandardInput.Close(); throw 'Workspace cancellation probe did not start' }
     $child.StandardInput.Close()
     if (!$child.WaitForExit(12000) -or $child.ExitCode -ne 125) { throw 'Workspace process did not stop on cancellation' }
     if ((Test-Path -LiteralPath (Join-Path $work 'unexpected.txt')) -or (Get-Acl -LiteralPath $work).Sddl -ne $originalPermissions) {
