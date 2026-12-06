@@ -7,6 +7,7 @@ export const mcpItalian={
   'Revoke access':'Revoca accesso',
   'The native workspace sandbox is unavailable.':'La sandbox nativa della cartella non è disponibile.',
   'Workspace shell folders cannot overlap.':'Le cartelle autorizzate per la shell devono essere separate.',
+  'A workspace shell is already using one of these folders.':'Una shell sta già usando una di queste cartelle.',
   'Choose a project directory outside Chatbox application storage.':'Scegli una cartella di progetto esterna allo storage di Chatbox.',
   'Studio can generate while locked.':'Studio può generare mentre l’app è bloccata.',
   'Studio generation still requires approval while locked.':'Per generare con Studio mentre l’app è bloccata serve ancora l’approvazione.',

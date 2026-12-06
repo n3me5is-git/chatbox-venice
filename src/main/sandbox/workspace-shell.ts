@@ -29,6 +29,8 @@ const inside = (parent: string, child: string) => {
   const relative = path.relative(parent, child)
   return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep))
 }
+export const workspaceRootsOverlap = (a: string[], b: string[]) =>
+  a.some(first => b.some(second => inside(first, second) || inside(second, first)))
 
 export async function workspaceShellRoots(roots: string[], applicationData: string) {
   const canonical: string[] = []
@@ -39,7 +41,7 @@ export async function workspaceShellRoots(roots: string[], applicationData: stri
     if (!(await lstat(root)).isDirectory() || root === path.parse(root).root || inside(root, appData) || inside(appData, root)) {
       throw Error('Choose a project directory outside Chatbox application storage.')
     }
-    if (canonical.some(other => inside(root, other) || inside(other, root))) throw Error('Workspace shell folders cannot overlap.')
+    if (workspaceRootsOverlap(canonical,[root])) throw Error('Workspace shell folders cannot overlap.')
     canonical.push(root)
   }
   return canonical

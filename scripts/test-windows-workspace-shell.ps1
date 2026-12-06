@@ -8,6 +8,18 @@ $allowed = Join-Path $fixture 'other project'
 $private = Join-Path $work '.chatbox'
 $outside = Join-Path $fixture 'outside.txt'
 
+function Get-WorkspaceAclState([string]$Path) {
+    $acl = Get-Acl -LiteralPath $Path
+    $sid = [Security.Principal.SecurityIdentifier]
+    $entries = $acl.GetAccessRules($true,$true,$sid) | ForEach-Object {
+        "$($_.IdentityReference.Value)|$($_.AccessControlType)|$($_.FileSystemRights)|$($_.InheritanceFlags)|$($_.PropagationFlags)|$($_.IsInherited)"
+    }
+    # Windows Server can reserialize equivalent auto-inheritance flags when
+    # rebuilding the DACL. Check the rules, owner, group and inheritance policy.
+    $identity = @($acl.GetOwner($sid).Value, $acl.GetGroup($sid).Value, $acl.AreAccessRulesProtected)
+    return ($identity + @($entries | Sort-Object)) -join [Environment]::NewLine
+}
+
 function Start-WorkspaceShell([string]$Command) {
     $start = [Diagnostics.ProcessStartInfo]::new($exe)
     $start.ArgumentList.Add($work)
@@ -27,8 +39,8 @@ try {
     New-Item -ItemType Directory -Force -Path $work,$allowed,$private | Out-Null
     [IO.File]::WriteAllText($outside, 'outside')
     [IO.File]::WriteAllText((Join-Path $private 'data.txt'), 'private')
-    $originalPermissions = (Get-Acl -LiteralPath $work).Sddl
-    $originalReservedPermissions = (Get-Acl -LiteralPath $private).Sddl
+    $originalPermissions = Get-WorkspaceAclState $work
+    $originalReservedPermissions = Get-WorkspaceAclState $private
     $code = @'
 [IO.File]::WriteAllText('output.txt','inside')
 if ([IO.File]::ReadAllText('output.txt') -ne 'inside') { throw 'New workspace output is not readable' }
@@ -61,8 +73,15 @@ Write-Output 'WORKSPACE TEST PASSED'
         [IO.File]::ReadAllText((Join-Path $private 'data.txt')) -ne 'private') {
         throw 'Workspace writes did not respect their filesystem grants'
     }
-    if ((Get-Acl -LiteralPath $work).Sddl -ne $originalPermissions -or
-        (Get-Acl -LiteralPath $private).Sddl -ne $originalReservedPermissions) { throw 'Original workspace ACL changed' }
+    if ((Get-WorkspaceAclState $work) -ne $originalPermissions) {
+        throw "Project ACL changed after the command. Original: $originalPermissions. Current: $(Get-WorkspaceAclState $work)"
+    }
+    if ((Get-WorkspaceAclState $private) -ne $originalReservedPermissions) {
+        throw "Private folder ACL changed after the command. Original: $originalReservedPermissions. Current: $(Get-WorkspaceAclState $private)"
+    }
+    if ((Get-WorkspaceAclState (Join-Path $work 'output.txt')) -match 'S-1-15-2-(?:\d+-){6,}\d+') {
+        throw 'A generated file retained an AppContainer package permission'
+    }
     $child.Dispose()
 
     $child = Start-WorkspaceShell "Write-Output 'RUNNING'; Start-Sleep -Seconds 30; [IO.File]::WriteAllText('unexpected.txt','not cancelled')"
@@ -70,7 +89,9 @@ Write-Output 'WORKSPACE TEST PASSED'
     if (!$ready.Wait(60000) -or $ready.Result -ne 'RUNNING') { $child.StandardInput.Close(); throw 'Workspace cancellation probe did not start' }
     $child.StandardInput.Close()
     if (!$child.WaitForExit(12000) -or $child.ExitCode -ne 125) { throw 'Workspace process did not stop on cancellation' }
-    if ((Test-Path -LiteralPath (Join-Path $work 'unexpected.txt')) -or (Get-Acl -LiteralPath $work).Sddl -ne $originalPermissions) {
+    if ((Test-Path -LiteralPath (Join-Path $work 'unexpected.txt')) -or
+        (Get-WorkspaceAclState $work) -ne $originalPermissions -or
+        (Get-WorkspaceAclState $private) -ne $originalReservedPermissions) {
         throw 'Cancellation left workspace output or permissions'
     }
     $child.Dispose()

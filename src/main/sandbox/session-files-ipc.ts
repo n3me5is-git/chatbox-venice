@@ -5,7 +5,7 @@ import { LinkedFolderBroker } from './linked-folder'
 import type { FolderRequest } from '../../shared/linked-folder'
 import { sessionDiskFiles, type SessionFilesRequest } from './session-files'
 import { WorkspaceShellRequest } from '../../shared/workspace-shell'
-import { assertWorkspaceShellAvailable, runWorkspaceShell, workspaceShellRoots } from './workspace-shell'
+import { assertWorkspaceShellAvailable, runWorkspaceShell, workspaceRootsOverlap, workspaceShellRoots } from './workspace-shell'
 
 function assertWorkspaceCaller(event: IpcMainInvokeEvent) {
   const frame=event.senderFrame, main=event.sender.mainFrame
@@ -21,7 +21,7 @@ function assertWorkspaceCaller(event: IpcMainInvokeEvent) {
 export function registerSessionFileIPC(window: () => BrowserWindow | null){
   const bindings=(store.get('sessionFolderBindings' as any) || {}) as Record<string,any>
   const folders=new LinkedFolderBroker(bindings,()=>{store.set('sessionFolderBindings' as any,bindings)},async()=>{const result=await dialog.showOpenDialog({properties:['openDirectory','createDirectory']});return result.canceled?undefined:result.filePaths[0]})
-  const shellRuns = new Map<string,{callId:string;controller:AbortController}>()
+  const shellRuns = new Map<string,{callId:string;controller:AbortController;roots?:string[]}>()
   let shellSuspended = false
   const cancelShell = (id: string) => shellRuns.get(id)?.controller.abort()
   app.on('before-quit',()=>{ for(const { controller } of shellRuns.values())controller.abort() })
@@ -67,7 +67,8 @@ export function registerSessionFileIPC(window: () => BrowserWindow | null){
     }
     if(shellRuns.has(input.sessionId))throw Error('A command is already running in this workspace.')
     const controller=new AbortController()
-    shellRuns.set(input.sessionId,{callId:input.callId,controller})
+    const execution: {callId:string;controller:AbortController;roots?:string[]}={callId:input.callId,controller}
+    shellRuns.set(input.sessionId,execution)
     try {
       const target=await folders.shellTarget(input.sessionId,input.bindingId)
       const authorize=()=>{
@@ -78,6 +79,11 @@ export function registerSessionFileIPC(window: () => BrowserWindow | null){
       authorize()
       if(!target.shell || target.shell.revision!==input.revision)throw Error('The workspace shell is disabled or its granted folders changed.')
       const roots=await workspaceShellRoots([target.root,...target.shell.folders.map(folder=>folder.root)],app.getPath('userData'))
+      authorize()
+      if([...shellRuns.values()].some(other=>other.roots&&workspaceRootsOverlap(roots,other.roots))){
+        throw Error('A workspace shell is already using one of these folders.')
+      }
+      execution.roots=roots
       return await runWorkspaceShell(roots,input.command,controller.signal,authorize)
     }
     finally { shellRuns.delete(input.sessionId) }
