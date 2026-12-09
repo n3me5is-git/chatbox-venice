@@ -16,6 +16,14 @@ interface RequestOptions {
   useProxy?: boolean
 }
 
+function getRequestOrigin(url: string): string {
+  try {
+    return new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost').origin
+  } catch {
+    return 'unknown'
+  }
+}
+
 async function retryRequest<T>(fn: () => Promise<T>, retry: number, url: string): Promise<T> {
   let requestError: BaseError | null = null
 
@@ -28,11 +36,7 @@ async function retryRequest<T>(fn: () => Promise<T>, retry: number, url: string)
       if (e instanceof ApiError || (e instanceof Error && e.name === 'AbortError')) {
         throw e
       }
-      let origin = 'unknown'
-      try {
-        origin = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost').origin
-      } catch {}
-      requestError = e instanceof BaseError ? e : new NetworkError((e as Error).message, origin)
+      requestError = e instanceof BaseError ? e : new NetworkError((e as Error).message, getRequestOrigin(url))
 
       if (i < retry) {
         await new Promise((resolve) => setTimeout(resolve, 500))
@@ -60,7 +64,7 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
   const { signal, retry = 3, useProxy = false, body, method } = options
   const androidHttp = platform.type === 'mobile' ? getAndroidProviderHttp(url) : undefined
   if (androidHttp === 'blocked') {
-    throw new NetworkError(androidProviderHttpAddressError(), URL.canParse(url) ? new URL(url).origin : '')
+    throw new NetworkError(androidProviderHttpAddressError(), getRequestOrigin(url))
   }
   const localAndroidHttp = androidHttp === 'local'
   let requestUrl = url
