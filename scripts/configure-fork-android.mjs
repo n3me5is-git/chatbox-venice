@@ -19,7 +19,7 @@ xml = xml.replace(/<application\b([^>]*)>/, (_, attributes) =>
 writeFileSync(manifest, xml)
 if (!xml.includes('SharingBackgroundService')) { xml = xml.replace('</application>', '<service android:name=".SharingBackgroundService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="remoteMessaging" /></application>'); writeFileSync(manifest, xml) }
 if (!xml.includes('KnowledgeIndexingBackgroundService')) { xml = xml.replace('</application>', '<service android:name=".KnowledgeIndexingBackgroundService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="dataSync" /></application>'); writeFileSync(manifest, xml) }
-const version = JSON.parse(readFileSync('release/app/package.json', 'utf8')).version
+const { version } = JSON.parse(readFileSync('release/version.json', 'utf8'))
 const gradle = 'android/app/build.gradle'
 writeFileSync(gradle, readFileSync(gradle, 'utf8')
   .replace(/versionCode\s+\d+/, `versionCode ${1000000 + Number(process.env.GITHUB_RUN_NUMBER || 1)}`)

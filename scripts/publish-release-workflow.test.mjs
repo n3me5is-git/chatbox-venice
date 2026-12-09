@@ -10,7 +10,7 @@ const sha = 'a'.repeat(40)
 const job = (name, run_attempt, conclusion = 'success') => ({ id: run_attempt * 100, name, run_attempt, conclusion })
 const packages = [job('Package Windows x64 setup', 2), job('Package Android APK', 2)]
 
-async function preflight(jobs, { published = false, branch = 'main' } = {}) {
+async function preflight(jobs, { published = false, branch = 'main', legacy = false } = {}) {
   const outputs = {}
   const github = {
     rest: {
@@ -19,8 +19,21 @@ async function preflight(jobs, { published = false, branch = 'main' } = {}) {
         listJobsForWorkflowRun: () => {},
       },
       repos: {
-        getContent: async () => ({ data: { content: Buffer.from(JSON.stringify({ version: '1.24.2' })).toString('base64') } }),
-        getReleaseByTag: async () => { if (published) return { data: { draft: false } }; throw Object.assign(new Error('not found'), { status: 404 }) },
+        getContent: async ({ path, ref }) => {
+          assert.equal(ref, sha)
+          if (path === 'release/version.json') {
+            if (legacy) throw Object.assign(new Error('not found'), { status: 404 })
+            return { data: { content: Buffer.from(JSON.stringify({ version: '1.57.15' })).toString('base64') } }
+          }
+          assert.equal(path, 'release/app/package.json')
+          assert.ok(legacy)
+          return { data: { content: Buffer.from(JSON.stringify({ version: '1.24.2' })).toString('base64') } }
+        },
+        getReleaseByTag: async ({ tag }) => {
+          assert.equal(tag, legacy ? 'v1.24.2' : 'v1.57.15')
+          if (published) return { data: { draft: false } }
+          throw Object.assign(new Error('not found'), { status: 404 })
+        },
       },
     },
     paginate: async (_, params) => { assert.equal(params.filter, 'all'); return jobs },
@@ -41,4 +54,7 @@ test('accepts the latest success after a failed check and skips existing public 
 })
 test('rejects artifacts from another branch before publishing', async () => {
   await assert.rejects(preflight([...packages, job('Checks / Validate and test', 1)], { branch: 'unreviewed' }), /fork main branch/)
+})
+test('preserves the version in the manifest for previously built commits', async () => {
+  assert.deepEqual(await preflight([...packages, job('Checks / Validate and test', 1)], { legacy: true }), { sha, publish: 'true' })
 })

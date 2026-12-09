@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { assertReleaseNotes } from './release-notes-policy.mjs'
 
-const version = JSON.parse(readFileSync('release/app/package.json', 'utf8')).version
+const { version } = JSON.parse(readFileSync('release/version.json', 'utf8'))
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Use a stable semantic version for the fork release')
 const tag = `v${version}`
 const sourceSha = process.env.RELEASE_SOURCE_SHA || process.env.GITHUB_SHA
@@ -18,6 +18,11 @@ for (const name of readdirSync(dir)) {
 const files = readdirSync(dir).filter((name) => /\.(exe|apk|blockmap|yml)$/.test(name)).sort()
 if (!files.some((name) => name.endsWith('.exe')) || !files.some((name) => name.endsWith('.apk')) || !files.includes('latest.yml')) {
   throw new Error('Release requires the setup, APK and updater metadata')
+}
+const updateMetadata = readFileSync(join(dir, 'latest.yml'), 'utf8')
+const updaterVersion = updateMetadata.match(/^version:\s*(\S+)\s*$/m)?.[1]?.replace(/^['"]|['"]$/g, '')
+if (updaterVersion !== version || !files.includes(`Chatbox-Venice-${version}-x64-Setup.exe`)) {
+  throw new Error('Windows package and updater metadata must match the release version')
 }
 writeFileSync(join(dir, 'SHA256SUMS.txt'), files.map((name) => `${createHash('sha256').update(readFileSync(join(dir, name))).digest('hex')}  ${name}`).join('\n') + '\n')
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })

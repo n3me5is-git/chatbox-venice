@@ -24,6 +24,7 @@ export const DESKTOP_AUTOMATION_SOURCE_ROOTS = [
   'package.json',
   'pnpm-lock.yaml',
   'release/app/package.json',
+  'release/version.json',
   'postcss.config.js',
   'tsconfig.json',
   'scripts/build-mobile-work-worker.cjs',

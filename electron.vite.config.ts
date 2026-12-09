@@ -7,6 +7,7 @@ import { defineConfig, type ElectronViteConfig, externalizeDepsPlugin } from 'el
 import { visualizer } from 'rollup-plugin-visualizer'
 import type { Plugin } from 'vite'
 import packageJson from './release/app/package.json'
+import forkRelease from './release/version.json'
 createRequire(import.meta.url)('./scripts/build-mobile-work-worker.cjs').buildWorkModeWorker()
 /**
  * Vite plugin to inject <base href="/"> for web builds
@@ -142,7 +143,7 @@ export function getRendererDevServerConfig(env: {
   }
 }
 
-const inferredRelease = process.env.SENTRY_RELEASE || packageJson.version
+const inferredRelease = process.env.SENTRY_RELEASE || forkRelease.version
 const inferredDist = process.env.SENTRY_DIST || undefined
 
 process.env.SENTRY_RELEASE = inferredRelease

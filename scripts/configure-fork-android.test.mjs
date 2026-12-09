@@ -11,7 +11,7 @@ test('generated Android manifest declares every audio permission Capacitor reque
   try{
     for(const directory of ['android/app/src/main/java/io/github/n3me5is/chatboxvenice','release/app','native/android','src/shared'])mkdirSync(join(root,directory),{recursive:true})
     writeFileSync(join(root,'src/shared/paddle-ocr-artifacts.json'),JSON.stringify({version:1,models:null,android:null}))
-    writeFileSync(join(root,'release/app/package.json'),JSON.stringify({version:'1.34.1'}))
+    writeFileSync(join(root,'release/version.json'),JSON.stringify({version:'1.34.1'}))
     writeFileSync(join(root,'android/app/build.gradle'),'versionCode 1\nversionName "1.0.0"')
     writeFileSync(join(root,'android/app/src/main/AndroidManifest.xml'),'<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:usesCleartextTraffic="false"></application></manifest>')
     for(const file of ['DocumentSaverPlugin.java','SessionFolderPlugin.java','ArchiveStoragePlugin.java','VaultKeyPlugin.java','SharingBackgroundPlugin.java','SharingBackgroundService.java','KnowledgeIndexingBackgroundPlugin.java','KnowledgeIndexingBackgroundService.java','PaddleOCRPlugin.java'])copyFileSync(join(repository,'native/android',file),join(root,'native/android',file))
@@ -25,6 +25,7 @@ test('generated Android manifest declares every audio permission Capacitor reque
     assert.ok(readFileSync(manifest,'utf8').includes('android:foregroundServiceType="remoteMessaging"'))
     assert.ok(readFileSync(manifest,'utf8').includes('android.permission.CAMERA'))
     assert.ok(readFileSync(manifest,'utf8').includes('android:name="android.hardware.camera" android:required="false"'))
+    assert.match(readFileSync(join(root,'android/app/build.gradle'),'utf8'),/versionName "1\.34\.1"/)
     execFileSync(process.execPath,[script],{cwd:root})
     for(const name of ['RECORD_AUDIO','MODIFY_AUDIO_SETTINGS'])assert.equal(readFileSync(manifest,'utf8').split('android.permission.'+name).length-1,1)
     const application=readFileSync(manifest,'utf8').match(/<application[^>]*>/)?.[0]
