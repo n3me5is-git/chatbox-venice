@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/platform', () => ({ default: mocks.platform }))
-vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => mocks.capacitorPlatform } }))
+vi.mock('@capacitor/core', async (importOriginal) => {
+  const core = await importOriginal<typeof import('@capacitor/core')>()
+  return { ...core, Capacitor: { ...core.Capacitor, getPlatform: () => mocks.capacitorPlatform } }
+})
 vi.mock('./desktop-direct-request', () => ({ desktopDirectRequestFromWindow: mocks.desktopDirectRequest }))
 vi.mock('./mobile-request', () => ({ handleMobileRequest: mocks.mobileRequest }))
 
