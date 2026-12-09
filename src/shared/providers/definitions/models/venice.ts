@@ -15,6 +15,7 @@ import { effectiveVeniceSearch, guardSearchTools, isSearchTool } from './venice/
 import type { ModelMessage, ToolSet } from 'ai'
 import type { CallChatCompletionOptions, ChatStreamOptions, ModelStreamPart } from '../../../models/types'
 import { mergeResponseSecurity, SECURITY_INFO, type ResponseSecurity } from '../../../response-security'
+import { veniceReasoningEfforts } from './venice/reasoning'
 
 export type VeniceSettings = NonNullable<ProviderSettings['venice']>
 interface VeniceOptions extends OpenAICompatibleSettings { venice?: VeniceSettings }
@@ -54,7 +55,7 @@ export async function fetchVeniceCatalogModels(
       const capabilities: NonNullable<ProviderModelInfo['capabilities']> = []
       if (item.type === 'text') {
         if (spec?.capabilities?.supportsVision) capabilities.push('vision')
-        if (spec?.capabilities?.supportsReasoning) capabilities.push('reasoning')
+        if (spec?.capabilities?.supportsReasoning === true || veniceReasoningEfforts(spec?.capabilities).length) capabilities.push('reasoning')
         if (spec?.capabilities?.supportsFunctionCalling) capabilities.push('tool_use')
         if (spec?.capabilities?.supportsWebSearch) capabilities.push('web_search')
       }

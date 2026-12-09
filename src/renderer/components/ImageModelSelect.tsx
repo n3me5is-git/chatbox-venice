@@ -51,7 +51,7 @@ export const ImageModelSelect = forwardRef<HTMLButtonElement, ImageModelSelectPr
     const isMobile = useIsSmallScreen()
     const [targetNode, setTargetNode] = useState<HTMLElement | null>(null)
     const [dropdownNode, setDropdownNode] = useState<HTMLDivElement | null>(null)
-    const [mobileDetail, setMobileDetail] = useState<DetailModel | null>(null)
+    const [modelDetail, setModelDetail] = useState<DetailModel | null>(null)
     const [detailResetKey, setDetailResetKey] = useState(0)
     const [search,setSearch]=useState('')
     const openingDetailRef = useRef(false)
@@ -77,6 +77,11 @@ export const ImageModelSelect = forwardRef<HTMLButtonElement, ImageModelSelectPr
       const { provider, modelId } = JSON.parse(val) as { provider: string; modelId: string }
       onSelect?.(provider as ModelProvider, modelId)
       combobox.closeDropdown()
+    }
+    const showModelDetails = (model: DetailModel) => {
+      openingDetailRef.current = true
+      combobox.closeDropdown()
+      setModelDetail(model)
     }
 
     return (
@@ -138,9 +143,7 @@ export const ImageModelSelect = forwardRef<HTMLButtonElement, ImageModelSelectPr
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={(event) => {
                               event.stopPropagation()
-                              openingDetailRef.current = true
-                              combobox.closeDropdown()
-                              setMobileDetail(detail)
+                              showModelDetails(detail)
                             }}
                           >
                             <ScalableIcon icon={IconInfoCircle} size={15} />
@@ -166,7 +169,7 @@ export const ImageModelSelect = forwardRef<HTMLButtonElement, ImageModelSelectPr
                           className="!border-0 !bg-transparent !p-0 !shadow-none"
                           data-native-view-overlay
                         >
-                          <DetailCard model={detail} />
+                          <DetailCard model={detail} onShowVendorDetails={() => showModelDetails(detail)} />
                         </HoverCard.Dropdown>
                       </HoverCard>
                     )
@@ -177,8 +180,8 @@ export const ImageModelSelect = forwardRef<HTMLButtonElement, ImageModelSelectPr
           </Combobox.Options>
         </Combobox.Dropdown>
         <ImageModelDetailDrawer
-          model={mobileDetail}
-          onClose={() => setMobileDetail(null)}
+          model={modelDetail}
+          onClose={() => setModelDetail(null)}
           onRestoreFocus={() => {
             if (targetNode?.isConnected) targetNode.focus({ preventScroll: true })
           }}

@@ -22,11 +22,16 @@ export function SelectedModel({model,onDetails}:{model:DetailModel;onDetails:()=
   </Group>
 }
 
-export function SelectedModelDetails({model,onClose}:{model:DetailModel|null;onClose:()=>void}) {
+export function ModelDetailsModal({model,onClose,upgradeLink,onUpgradeClick}:{
+  model:DetailModel|null
+  onClose:()=>void
+  upgradeLink?:string
+  onUpgradeClick?:()=>void
+}) {
   useTranslation()
   const venice=model?.providerId==='venice'
   const entry=model?{id:model.modelId,type:String(model.vendorMetadata?.veniceType||'text'),model_spec:{...model.vendorMetadata,name:model.name,description:model.description}}:undefined
   return <AdaptiveModal opened={!!model} onClose={onClose} title={model?.name||ft('Selected model details')} size={venice?'lg':'md'}>
-    {venice?<VeniceModelDetails model={entry} onClose={onClose} inline/>:model&&<DetailCard model={model} onClose={onClose} mobile/>}
+    {venice?<VeniceModelDetails model={entry} onClose={onClose} inline/>:model&&<DetailCard model={model} onClose={onClose} upgradeLink={upgradeLink} onUpgradeClick={onUpgradeClick} mobile/>}
   </AdaptiveModal>
 }
