@@ -1,5 +1,5 @@
 import NiceModal, { useModal } from '@ebay/nice-modal-react'
-import { Button, Checkbox, Flex, Loader, NumberInput, Stack, Text, TextInput, Textarea, UnstyledButton, MultiSelect } from '@mantine/core'
+import { Button, Checkbox, Flex, Loader, NumberInput, Stack, TagsInput, Text, TextInput, Textarea, UnstyledButton, MultiSelect } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
 import type { ProviderModelInfo } from '@shared/types'
 import { CHATGPT_SUB_PROVIDER } from '@shared/oauth/chatgpt-subscription'
@@ -9,6 +9,9 @@ import { VeniceProfileEditor } from '@/components/settings/provider/VeniceProfil
 import { useProviderSettings } from '@/stores/settingsStore'
 import type { VeniceProfile } from '@shared/providers/definitions/models/venice/options'
 import { parseExtraBody } from '@shared/models/utils/extra-body'
+import { parseReasoningEfforts } from '@shared/models/utils/compatible-reasoning'
+import { apiStyleFromProviderType } from '@shared/providers/api-style'
+import { getDefaultCompatibleReasoningEfforts, supportsCompatibleReasoningLevels } from '@shared/utils/reasoning-control'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createModelDependencies } from '@/adapters'
@@ -30,6 +33,7 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
   const canEditExtraBody = isSubscription || props.providerId === 'venice' || settingsStore.getState().customProviders?.some((p) => p.id === props.providerId)
   const [subscriptionEndpoint, setSubscriptionEndpoint] = useState<ProviderModelInfo['subscriptionEndpoint']>(props.model?.subscriptionEndpoint || (props.model?.type === 'image' ? 'image-tool' : 'responses'))
   const [thinkingLevels, setThinkingLevels] = useState<string[]>(subscriptionReasoningEfforts(props.model).length ? subscriptionReasoningEfforts(props.model) : ['low', 'medium', 'high', 'xhigh', 'max'])
+  const [reasoningEffortOverride, setReasoningEffortOverride] = useState(props.model?.reasoningEffortOverride)
   const [extraBodyText, setExtraBodyText] = useState(props.model?.extraBody ? JSON.stringify(props.model.extraBody, null, 2) : '')
   const [extraBodyError, setExtraBodyError] = useState<string>()
   const [nativeWebSearch, setNativeWebSearch] = useState(props.model?.nativeWebSearch ?? false)
@@ -42,6 +46,12 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
   const [testState, setTestState] = useState<ModelTestState>({
     testing: false,
   })
+  const customProvider = settingsStore.getState().customProviders?.find(provider => provider.id === props.providerId)
+  const reasoningModel = {
+    ...props.model, modelId, type, capabilities, apiStyle: props.model?.apiStyle ?? apiStyleFromProviderType(customProvider?.type),
+  }
+  const editReasoningEfforts = supportsCompatibleReasoningLevels(props.providerId, reasoningModel)
+  const defaultEfforts = editReasoningEfforts ? getDefaultCompatibleReasoningEfforts(props.providerId, reasoningModel) : []
 
   const typeOptions = [
     { value: 'chat', label: t('Chat')?.toString() ?? 'Chat' },
@@ -64,6 +74,7 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
     setNativeWebSearch(props.model?.nativeWebSearch ?? false)
     setSubscriptionEndpoint(props.model?.subscriptionEndpoint || (props.model?.type === 'image' ? 'image-tool' : 'responses'))
     setThinkingLevels(subscriptionReasoningEfforts(props.model).length ? subscriptionReasoningEfforts(props.model) : ['low', 'medium', 'high', 'xhigh', 'max'])
+    setReasoningEffortOverride(props.model?.reasoningEffortOverride)
   }, [props.model, props.providerId])
 
   const handleTestModel = async () => {
@@ -112,7 +123,9 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
       modelId,
       type,
       nickname: nickname || undefined,
-      capabilities,
+      capabilities: editReasoningEfforts && reasoningEffortOverride?.length && !capabilities.includes('reasoning')
+        ? [...capabilities, 'reasoning'] : capabilities,
+      ...(editReasoningEfforts ? { reasoningEffortOverride } : {}),
       contextWindow,
       maxOutput,
       ...(isSubscription ? { subscriptionEndpoint: type === 'image' ? (subscriptionEndpoint === 'responses' ? 'image-tool' : subscriptionEndpoint) : 'responses', apiStyle: 'openai-responses' as const, vendorMetadata: { ...props.model?.vendorMetadata, codexReasoningEfforts: capabilities.includes('reasoning') ? thinkingLevels : [], catalogSource: 'manual' } } : {}),
@@ -235,6 +248,26 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
             </Flex>
           </Stack>
         )}
+
+        {editReasoningEfforts && <Stack gap="xs">
+          <TagsInput
+            label={ft('Supported thinking levels')}
+            description={ft('Enter the values accepted by this model’s API. Press Enter to add a level.')}
+            comboboxProps={{ withinPortal: false }}
+            data={[...new Set([...defaultEfforts, 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])]}
+            value={reasoningEffortOverride ?? defaultEfforts}
+            onChange={values => {
+              const next = parseReasoningEfforts(values)
+              if (next) setReasoningEffortOverride(next.filter(effort => effort !== 'default'))
+            }}
+            maxTags={32}
+            clearable
+          />
+          {reasoningEffortOverride !== undefined && <Button
+            size="xs" variant="subtle" style={{ alignSelf: 'start' }}
+            onClick={() => setReasoningEffortOverride(undefined)}
+          >{ft('Restore default thinking levels')}</Button>}
+        </Stack>}
 
         {props.providerId === 'venice' && <VeniceProfileEditor options={veniceSettings?.venice || {}} value={veniceProfile} onChange={setVeniceProfile} />}
         {/* Context Window and Max Output */}

@@ -1,5 +1,6 @@
 import { pickPersistableProviderMetadata } from '../models/provider-part-metadata'
 import { isDeepSeekReasoningEffortModel, isDeepSeekReasoningModel } from '../models/utils/deepseek'
+import { compatibleReasoningEfforts, selectedCompatibleReasoningEffort } from '../models/utils/compatible-reasoning'
 import { usesBedrockConverseProtocol } from '../providers/api-style'
 import { veniceReasoningEfforts } from '../providers/definitions/models/venice/reasoning'
 import { subscriptionReasoningEfforts } from '../oauth/chatgpt-model-catalog'
@@ -16,10 +17,21 @@ import {
 // default applies); 'off' force-sends the provider's explicit disable parameters.
 export type KnownReasoningControlLevel = 'default' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 type VeniceCatalogReasoningLevel = `venice:${string}`
-export type ReasoningControlLevel = KnownReasoningControlLevel | VeniceCatalogReasoningLevel
+type CompatibleCatalogReasoningLevel = `catalog:${string}`
+export type ReasoningControlLevel = KnownReasoningControlLevel | VeniceCatalogReasoningLevel | CompatibleCatalogReasoningLevel
 
 export function isVeniceCatalogReasoningLevel(level: ReasoningControlLevel): level is VeniceCatalogReasoningLevel {
   return level.startsWith('venice:')
+}
+
+export function isNamedCatalogReasoningLevel(level: ReasoningControlLevel): level is VeniceCatalogReasoningLevel | CompatibleCatalogReasoningLevel {
+  return isVeniceCatalogReasoningLevel(level) || level.startsWith('catalog:')
+}
+
+function compatibleControlLevel(effort: string, efforts: string[]): ReasoningControlLevel {
+  if (effort === 'off' && !efforts.includes('none')) return 'off'
+  const level = veniceControlLevel(effort)
+  return isVeniceCatalogReasoningLevel(level) ? `catalog:${effort}` : level
 }
 
 function veniceControlLevel(effort: string): ReasoningControlLevel {
@@ -101,6 +113,7 @@ export interface ReasoningControlCapabilities {
     | 'anthropic-effort'
     | 'budget'
     | 'compatible-reasoning'
+    | 'compatible-catalog'
     | 'deepseek-effort'
     | 'level'
     | 'openai-effort'
@@ -405,7 +418,14 @@ function hasConfiguredCompatibleReasoning(provider: ModelProvider, model: Provid
   if (model.type && model.type !== 'chat') return false
   if (model.apiStyle && model.apiStyle !== 'openai') return false
   if (matchesAny(model.modelId, OPENAI_NO_EFFORT_PARAM_MODELS)) return false
-  return model.capabilities?.includes('reasoning') === true && (
+  return model.capabilities?.includes('reasoning') === true && supportsCompatibleReasoningLevels(provider, model)
+}
+
+export function supportsCompatibleReasoningLevels(provider: ModelProvider | undefined, model?: ProviderModelInfo | null): boolean {
+  if (model?.type && model.type !== 'chat') return false
+  if (provider === ModelProviderEnum.Venice) return true
+  if (model?.apiStyle && model.apiStyle !== 'openai' && model.apiStyle !== 'openai-responses') return false
+  return (
     provider === ModelProviderEnum.Ollama ||
     provider === ModelProviderEnum.LMStudio ||
     provider === ModelProviderEnum.Custom ||
@@ -626,6 +646,12 @@ export function getReasoningControlCapabilities(
     return DEFAULT_CAPABILITIES
   }
 
+  if (supportsCompatibleReasoningLevels(provider, model)) {
+    const efforts = compatibleReasoningEfforts(model)
+    if (model.reasoningEffortOverride || (provider !== ModelProviderEnum.Venice && efforts?.length)) {
+      return { supported: !!efforts?.length, kind: 'compatible-catalog' }
+    }
+  }
   if (provider === ModelProviderEnum.Venice) {
     const caps = model?.vendorMetadata?.capabilities as Record<string, unknown> | undefined
     if (veniceReasoningEfforts(caps).length) return { supported: true, kind: 'venice-effort' }
@@ -753,12 +779,12 @@ export function getReasoningControlLevel(
   providerOptions?: ProviderOptions
 ): ReasoningControlLevel {
   const level = deriveReasoningControlLevel(provider, model, providerOptions)
-  if (provider === ModelProviderEnum.Venice || provider === ModelProviderEnum.OpenAISubscription) return level
-  if (level !== 'off') return level
+  if (level !== 'off' || provider === ModelProviderEnum.Venice || provider === ModelProviderEnum.OpenAISubscription) return level
   // Stale options (written by older versions or under another model) can read back as
   // 'off' on a model that no longer offers an off option; report them as 'default' so
   // the displayed level always exists in getReasoningControlOptions.
   const capabilities = getReasoningControlCapabilities(provider, model)
+  if (capabilities.kind === 'compatible-catalog') return level
   const effectiveProvider = getEffectiveProvider(provider, model)
   return supportsExplicitDisable(capabilities.kind, effectiveProvider, model?.modelId || '') ? 'off' : 'default'
 }
@@ -773,6 +799,11 @@ function deriveReasoningControlLevel(
   if (provider === ModelProviderEnum.OpenAISubscription) {
     const effort = providerOptions?.openai?.reasoningEffort
     return effort && subscriptionReasoningEfforts(model).includes(effort) ? (effort === 'none' ? 'off' : effort) as ReasoningControlLevel : 'default'
+  }
+  if (capabilities.kind === 'compatible-catalog') {
+    const efforts = compatibleReasoningEfforts(model) ?? []
+    const effort = selectedCompatibleReasoningEffort(efforts, providerOptions)
+    return effort ? compatibleControlLevel(effort, efforts) : 'default'
   }
   if (provider === ModelProviderEnum.Venice) {
     if (capabilities.kind === 'venice-effort') {
@@ -876,6 +907,13 @@ export function getReasoningControlOptions(
   const capabilities = getReasoningControlCapabilities(provider, model)
   if (!capabilities.supported) return []
   if (provider === ModelProviderEnum.OpenAISubscription) return [{ level: 'default', label: 'default' }, ...subscriptionReasoningEfforts(model).map(value => ({ level: (value === 'none' ? 'off' : value) as ReasoningControlLevel, label: (value === 'none' ? 'off' : value) as ReasoningControlLevel }))]
+  if (capabilities.kind === 'compatible-catalog') {
+    const efforts = compatibleReasoningEfforts(model) ?? []
+    return [{ level: 'default', label: 'default' }, ...efforts.map(effort => {
+      const level = compatibleControlLevel(effort, efforts)
+      return { level, label: level }
+    })]
+  }
   if (provider === ModelProviderEnum.Venice) {
     const caps = model?.vendorMetadata?.capabilities as Record<string, unknown> | undefined
     if (capabilities.kind === 'venice-effort') {
@@ -919,6 +957,18 @@ export function getReasoningControlOptions(
   ]
 }
 
+export function getDefaultCompatibleReasoningEfforts(provider: ModelProvider | undefined, model: ProviderModelInfo): string[] {
+  const defaultModel = { ...model, reasoningEffortOverride: undefined }
+  const declared = provider === ModelProviderEnum.Venice
+    ? veniceReasoningEfforts(defaultModel.vendorMetadata?.capabilities as Record<string, unknown> | undefined)
+    : compatibleReasoningEfforts(defaultModel) ?? []
+  if (declared.length) return declared
+  return getReasoningControlOptions(provider, defaultModel)
+    .map(option => option.level)
+    .filter(level => level !== 'default')
+    .map(level => level === 'off' ? 'none' : level)
+}
+
 export function getReasoningProviderOptions(
   provider: ModelProvider | undefined,
   model: ProviderModelInfo | null | undefined,
@@ -930,6 +980,12 @@ export function getReasoningProviderOptions(
   if (provider === ModelProviderEnum.OpenAISubscription) {
     const effort = level === 'off' ? 'none' : level
     return subscriptionReasoningEfforts(model).includes(effort) ? { ...stripReasoningProviderOptions(previous), openai: { reasoningEffort: effort as NonNullable<ProviderOptions['openai']>['reasoningEffort'] } } : stripReasoningProviderOptions(previous)
+  }
+  if (capabilities.kind === 'compatible-catalog') {
+    const efforts = compatibleReasoningEfforts(model) ?? []
+    const effort = efforts.find(value => compatibleControlLevel(value, efforts) === level)
+    const existing = stripReasoningProviderOptions(previous)
+    return effort ? { ...existing, openaiCompatible: { reasoningEffort: effort } } : existing
   }
   if (provider === ModelProviderEnum.Venice) {
     if (!getReasoningControlOptions(provider, model).some(option => option.level === level) || level === 'default') return stripReasoningProviderOptions(previous)
@@ -943,7 +999,7 @@ export function getReasoningProviderOptions(
     return { ...existing, openaiCompatible: { reasoningEffort: level === 'off' ? 'none' : level } }
   }
 
-  if (isVeniceCatalogReasoningLevel(level)) return previous
+  if (isNamedCatalogReasoningLevel(level)) return previous
   if (level === 'minimal') level = 'low'
   if (level === 'max' || level === 'xhigh') level = 'high'
 

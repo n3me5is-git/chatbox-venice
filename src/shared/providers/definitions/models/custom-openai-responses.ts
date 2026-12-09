@@ -3,6 +3,7 @@ import { extractReasoningMiddleware, wrapLanguageModel } from 'ai'
 import AbstractAISDKModel from '../../../models/abstract-ai-sdk'
 import { fetchRemoteModels } from '../../../models/openai-compatible'
 import type { CallChatCompletionOptions } from '../../../models/types'
+import { compatibleReasoningEfforts, selectedCompatibleReasoningEffort } from '../../../models/utils/compatible-reasoning'
 import { createFetchWithProxy } from '../../../models/utils/fetch-proxy'
 import type { ProviderModelInfo } from '../../../types'
 import type { ModelDependencies } from '../../../types/adapters'
@@ -41,6 +42,9 @@ export default class CustomOpenAIResponses extends AbstractAISDKModel {
   }
 
   protected getCallSettings(options: CallChatCompletionOptions) {
+    const model = this.options.model
+    const reasoning = normalizeOpenAIReasoningOptions(model.modelId, options.providerOptions?.openai)
+    const { reasoningEffort, ...otherOptions } = reasoning ?? {}
     return {
       temperature: this.options.temperature,
       topP: this.options.topP,
@@ -52,7 +56,8 @@ export default class CustomOpenAIResponses extends AbstractAISDKModel {
       // history and avoids tool-call / item id mismatches (see issue #3728).
       providerOptions: {
         openai: {
-          ...normalizeOpenAIReasoningOptions(this.options.model.modelId, options.providerOptions?.openai),
+          ...otherOptions,
+          ...(!compatibleReasoningEfforts(model) && reasoningEffort !== undefined ? { reasoningEffort } : {}),
           store: false,
         },
       },
@@ -83,9 +88,16 @@ export default class CustomOpenAIResponses extends AbstractAISDKModel {
 
   protected getChatModel(options: CallChatCompletionOptions) {
     const { apiHost, apiPath } = this.options
-    const provider = this.getProvider(options, (_input, init) =>
-      createFetchWithProxy(this.options.useProxy, this.dependencies)(`${apiHost}${apiPath}`, init)
-    )
+    const efforts = compatibleReasoningEfforts(this.options.model)
+    const effort = efforts && selectedCompatibleReasoningEffort(efforts, options.providerOptions)
+    const fetch = createFetchWithProxy(this.options.useProxy, this.dependencies)
+    const provider = this.getProvider(options, (_input, init) => {
+      if (!effort || typeof init?.body !== 'string') return fetch(`${apiHost}${apiPath}`, init)
+      // The SDK validates official OpenAI's enums. Custom servers can declare other names.
+      const body = JSON.parse(init.body)
+      body.reasoning = { ...body.reasoning, effort }
+      return fetch(`${apiHost}${apiPath}`, { ...init, body: JSON.stringify(body) })
+    })
     return wrapLanguageModel({
       model: provider.responses(this.options.model.modelId),
       middleware: extractReasoningMiddleware({ tagName: 'think' }),
@@ -98,6 +110,7 @@ export default class CustomOpenAIResponses extends AbstractAISDKModel {
         apiHost: this.options.apiHost,
         apiKey: this.options.apiKey,
         useProxy: this.options.useProxy,
+        compatibleCatalog: true,
       },
       this.dependencies
     )

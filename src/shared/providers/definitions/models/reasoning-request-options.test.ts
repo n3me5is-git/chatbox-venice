@@ -3,12 +3,14 @@ import type { CallChatCompletionOptions } from '@shared/models/types'
 import { convertToModelMessages } from '@shared/services/model-message-converter'
 import { type Message, ModelProviderEnum, type ProviderModelInfo } from '@shared/types'
 import type { ModelDependencies } from '@shared/types/adapters'
-import { getReasoningProviderOptions, resolveReasoningReplayPolicy } from '@shared/utils/reasoning-control'
+import { getReasoningControlLevel, getReasoningControlOptions, getReasoningProviderOptions, resolveReasoningReplayPolicy } from '@shared/utils/reasoning-control'
+import { mergeCompatibleModelMetadata } from '@shared/models/utils/compatible-reasoning'
 import type { SentryScope } from '@shared/utils/sentry_adapter'
 import { generateText } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import Claude from './claude'
 import CustomOpenAI from './custom-openai'
+import CustomOpenAIResponses from './custom-openai-responses'
 import DeepSeek from './deepseek'
 import LMStudio from './lmstudio'
 import Ollama from './ollama'
@@ -144,6 +146,76 @@ function createRecordingOllama() {
 }
 
 describe('reasoning request options', () => {
+  it('imports per-model levels and types, refreshes saved metadata, and sends the selected catalog value', async () => {
+    const dependencies = createDependencies()
+    const ids = ['local-qwen', 'local-image', 'local-embedding', 'another-chat']
+    const catalog = [
+      { id: ids[0], type: 'chat', reasoning_efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'deliberate'], capabilities: ['tool_use'] },
+      { id: ids[1], type: 'image' },
+      { id: ids[2], kind: 'embeddings' },
+      { id: ids[3], supported_reasoning_efforts: ['minimal', 'high'], supported_parameters: ['tools'] },
+    ]
+    const bodies: Record<string, unknown>[] = []
+    vi.mocked(dependencies.request.apiRequest).mockImplementation(async (request) => {
+      if (request.method === 'GET') return Response.json({ data: catalog })
+      bodies.push(JSON.parse(String(request.body)))
+      return Response.json({
+        id: 'local-completion', object: 'chat.completion', created: 1, model: ids[0],
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Done' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+      })
+    })
+    const providerId = 'custom-local-catalog'
+    const options = { apiHost: 'http://127.0.0.1:8780', apiPath: '/v1/chat/completions', apiKey: '', stream: false }
+    const reader = new CustomOpenAI({ ...options, model: { modelId: ids[0] } }, dependencies)
+    const [remote, image, embedding, other] = await reader.listModels()
+    expect([remote.type, image.type, embedding.type, other.type]).toEqual(['chat', 'image', 'embedding', 'chat'])
+    expect(remote.capabilities).toEqual(['tool_use', 'reasoning'])
+    expect(other.capabilities).toContain('tool_use')
+    const model = mergeCompatibleModelMetadata({ modelId: remote.modelId, nickname: 'My Qwen', apiStyle: 'openai', providerId }, remote)
+    expect(model.nickname).toBe('My Qwen')
+    expect(getReasoningControlOptions(providerId, model).map(option => option.level))
+      .toEqual(['default', 'off', 'low', 'medium', 'high', 'xhigh', 'catalog:deliberate'])
+    const server = new CustomOpenAI({ ...options, model }, dependencies)
+    for (const [level, effort] of [['default', undefined], ['off', 'none'], ['xhigh', 'xhigh'], ['catalog:deliberate', 'deliberate']] as const) {
+      const providerOptions = getReasoningProviderOptions(providerId, model, level)
+      expect(getReasoningControlLevel(providerId, model, providerOptions)).toBe(level)
+      await server.chat([{ role: 'user', content: 'Reply with Done' }], { providerOptions })
+      expect(bodies.at(-1)?.reasoning_effort).toBe(effort)
+    }
+
+    const edited = { ...model, reasoningEffortOverride: ['low'] }
+    const refreshed = mergeCompatibleModelMetadata(edited, { ...remote, vendorMetadata: { compatibleReasoningEfforts: ['none', 'ultra'] } })
+    expect(getReasoningControlOptions(providerId, refreshed).map(option => option.level)).toEqual(['default', 'low'])
+    expect(getReasoningControlOptions(providerId, { ...refreshed, reasoningEffortOverride: undefined }).map(option => option.level))
+      .toEqual(['default', 'off', 'catalog:ultra'])
+    expect(mergeCompatibleModelMetadata({ modelId: embedding.modelId, type: 'chat' }, embedding).type).toBe('embedding')
+  })
+
+  it('sends an extended catalog level in the Responses wire format', async () => {
+    const dependencies = createDependencies()
+    const bodies: Record<string, unknown>[] = []
+    vi.mocked(dependencies.request.apiRequest).mockImplementation(async (request) => {
+      bodies.push(JSON.parse(String(request.body)))
+      return Response.json({
+        id: 'resp_local', object: 'response', created_at: 1, model: 'local-reasoner', status: 'completed',
+        output: [{
+          id: 'msg_local', type: 'message', role: 'assistant', status: 'completed',
+          content: [{ type: 'output_text', text: 'Done', annotations: [] }],
+        }],
+        usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 },
+      })
+    })
+    const providerId = 'custom-local-responses'
+    const model: ProviderModelInfo = { ...reasoningModel('local-reasoner'), apiStyle: 'openai-responses', providerId, reasoningEffortOverride: ['deliberate'] }
+    const server = new CustomOpenAIResponses({ model, apiHost: 'http://127.0.0.1:8780', apiPath: '/v1/responses', apiKey: '', stream: false }, dependencies)
+    await server.chat([{ role: 'user', content: 'Reply with Done' }], {
+      providerOptions: getReasoningProviderOptions(providerId, model, 'catalog:deliberate'),
+    })
+    expect(bodies[0]).toMatchObject({ reasoning: { effort: 'deliberate' }, store: false })
+    expect(bodies[0]).not.toHaveProperty('reasoning_effort')
+  })
+
   it.each([ModelProviderEnum.Ollama, ModelProviderEnum.LMStudio, 'local-provider'])(
     'sends the selected effort to the local HTTP endpoint for %s',
     async (providerId) => {

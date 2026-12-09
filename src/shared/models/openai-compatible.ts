@@ -6,6 +6,7 @@ import AbstractAISDKModel from './abstract-ai-sdk'
 import { ApiError } from './errors'
 import type { CallChatCompletionOptions, ModelInterface } from './types'
 import { isDeepSeekWeakToolUse } from './utils/deepseek'
+import { compatibleReasoningEfforts, parseReasoningEfforts, selectedCompatibleReasoningEffort } from './utils/compatible-reasoning'
 import { createFetchWithProxy } from './utils/fetch-proxy'
 import { createOpenAIChatCompletionSseFetch } from './utils/openai-chat-sse-termination'
 
@@ -33,7 +34,12 @@ export default abstract class OpenAICompatible extends AbstractAISDKModel implem
   }
 
   protected getCallSettings(options: CallChatCompletionOptions) {
-    const openAICompatibleOptions = options.providerOptions?.openaiCompatible
+    const original = options.providerOptions?.openaiCompatible
+    const model = this.options.model
+    const efforts = ['Ollama', 'LM Studio', 'Venice'].includes(this.name) ? compatibleReasoningEfforts(model) : undefined
+    const openAICompatibleOptions = efforts
+      ? { reasoningEffort: selectedCompatibleReasoningEffort(efforts, options.providerOptions) }
+      : original
     const providerOptions = openAICompatibleOptions
       ? {
           openaiCompatible: openAICompatibleOptions,
@@ -85,6 +91,7 @@ export default abstract class OpenAICompatible extends AbstractAISDKModel implem
         apiKey: this.options.apiKey,
         useProxy: this.options.useProxy,
         customFetch: this.options.customFetch,
+        compatibleCatalog: this.name === 'Ollama' || this.name === 'LM Studio',
       },
       this.dependencies
     ).catch((err) => {
@@ -131,6 +138,11 @@ interface ListModelsResponse {
     hugging_face_id?: string
     per_request_limits?: Record<string, unknown>
     supported_parameters?: string[]
+    reasoning_efforts?: unknown
+    supported_reasoning_efforts?: unknown
+    capabilities?: string[]
+    type?: string
+    kind?: string
   }[]
 }
 
@@ -141,6 +153,7 @@ export async function fetchRemoteModels(
     useProxy?: boolean
     extraHeaders?: Record<string, string>
     customFetch?: typeof globalThis.fetch
+    compatibleCatalog?: boolean
   },
   dependencies: ModelDependencies
 ) {
@@ -164,9 +177,18 @@ export async function fetchRemoteModels(
     throw new ApiError(JSON.stringify(json))
   }
   return json.data.map((item) => {
+    const outputs = item.architecture?.output_modalities
+    const declaredCapabilities = Array.isArray(item.capabilities) ? item.capabilities : []
+    const supportedParameters = Array.isArray(item.supported_parameters) ? item.supported_parameters : []
+    const declaredType = !params.compatibleCatalog ? undefined
+      : item.type === 'image' || item.kind === 'image' || outputs?.includes('image') && !outputs.includes('text')
+      ? 'image'
+      : item.type === 'embedding' || item.kind === 'embedding' || item.kind === 'embeddings' || outputs?.includes('embedding')
+        ? 'embedding'
+        : item.type === 'chat' ? 'chat' : undefined
     const modelInfo: ProviderModelInfo = {
       modelId: item.id,
-      type: 'chat',
+      type: declaredType ?? 'chat',
     }
 
     // Add nickname from OpenRouter name field
@@ -179,38 +201,35 @@ export async function fetchRemoteModels(
       modelInfo.contextWindow = item.context_length
     }
 
-    // Add capabilities based on architecture
-    if (item.architecture) {
-      const capabilities: ProviderModelInfo['capabilities'] = []
-
-      // Check for vision capability
-      if (item.architecture.input_modalities?.includes('image')) {
-        capabilities.push('vision')
-      }
-
-      // Check for web search capability (OpenRouter specific)
-      if (item.pricing?.web_search && item.pricing.web_search !== '0') {
-        capabilities.push('web_search')
-      }
-
-      // Check for reasoning capability (OpenRouter specific)
-      if (
-        (item.pricing?.internal_reasoning && item.pricing.internal_reasoning !== '0') ||
-        item.supported_parameters?.includes('reasoning') ||
-        item.supported_parameters?.includes('include_reasoning') ||
-        item.supported_parameters?.includes('reasoning_effort')
-      ) {
-        capabilities.push('reasoning')
-      }
-
-      // Note: tool_use capability cannot be determined from OpenRouter response
-      // It would need to be added from local defaults
-
-      if (capabilities.length > 0) {
-        modelInfo.capabilities = capabilities
+    const capabilities: NonNullable<ProviderModelInfo['capabilities']> = []
+    const efforts = params.compatibleCatalog
+      ? parseReasoningEfforts(item.reasoning_efforts) ?? parseReasoningEfforts(item.supported_reasoning_efforts) : undefined
+    if (efforts || declaredType) {
+      modelInfo.vendorMetadata = {
+        ...(efforts ? { compatibleReasoningEfforts: efforts } : {}),
+        ...(declaredType ? { compatibleModelType: true } : {}),
       }
     }
 
+    if (item.architecture?.input_modalities?.includes('image') || params.compatibleCatalog && declaredCapabilities.includes('vision')) capabilities.push('vision')
+    if (params.compatibleCatalog && (declaredCapabilities.includes('tool_use') || supportedParameters.includes('tools'))) capabilities.push('tool_use')
+
+    // Check for web search capability (OpenRouter specific).
+    if (item.architecture && item.pricing?.web_search && item.pricing.web_search !== '0') capabilities.push('web_search')
+
+    if (modelInfo.type === 'chat' && (item.architecture || params.compatibleCatalog)) {
+      if (
+        efforts?.length ||
+        (params.compatibleCatalog && declaredCapabilities.includes('reasoning')) ||
+        (item.pricing?.internal_reasoning && item.pricing.internal_reasoning !== '0') ||
+        supportedParameters.includes('reasoning') ||
+        supportedParameters.includes('include_reasoning') ||
+        supportedParameters.includes('reasoning_effort')
+      ) {
+        capabilities.push('reasoning')
+      }
+    }
+    if (capabilities.length > 0) modelInfo.capabilities = capabilities
     return modelInfo
   })
 }

@@ -1,4 +1,6 @@
 export const catalogItalian={
+  'Enter the values accepted by this model’s API. Press Enter to add a level.':'Inserisci i valori accettati dall’API del modello. Premi Invio per aggiungere un livello.',
+  'Restore default thinking levels':'Ripristina i livelli di ragionamento predefiniti',
   'Drop files here or click to browse':'Trascina qui i file o clicca per sceglierli',
   'Drop a file here or click to browse':'Trascina qui un file o clicca per sceglierlo',
   'Drop files individually. Folders are not accepted here.':'Trascina i singoli file. Questo campo accetta solo file.',

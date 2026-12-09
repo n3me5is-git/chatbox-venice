@@ -1329,6 +1329,17 @@ describe('Venice reasoning metadata', () => {
     vendorMetadata: { capabilities },
   })
 
+  it('allows manual control for beta models and restores the Venice catalog when the override is cleared', () => {
+    const beta = veniceModel({ supportsReasoning: false })
+    expect(getReasoningControlOptions('venice', beta)).toEqual([])
+    const edited = { ...beta, reasoningEffortOverride: ['off', 'medium', 'xhigh'] }
+    expect(getReasoningControlOptions('venice', edited).map(option => option.level)).toEqual(['default', 'off', 'medium', 'xhigh'])
+    expect(getReasoningProviderOptions('venice', edited, 'off')).toEqual({ openaiCompatible: { reasoningEffort: 'off' } })
+    expect(getReasoningProviderOptions('venice', edited, 'xhigh')).toEqual({ openaiCompatible: { reasoningEffort: 'xhigh' } })
+    expect(getReasoningControlOptions('venice', { ...edited, reasoningEffortOverride: [] })).toEqual([])
+    expect(getReasoningControlOptions('venice', { ...edited, reasoningEffortOverride: undefined })).toEqual([])
+  })
+
   it('uses the reasoning toggle when the model exposes thinking but reports no distinct efforts', () => {
     const model = veniceModel({ supportsReasoning: true, supportsReasoningEffort: false })
     expect(getReasoningControlOptions('venice', model)).toEqual([

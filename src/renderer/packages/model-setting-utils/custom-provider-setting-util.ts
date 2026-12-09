@@ -20,7 +20,7 @@ import type { ModelSettingUtil } from './interface'
  */
 export default class CustomProviderSettingUtil extends BaseConfig implements ModelSettingUtil {
   public provider: ModelProvider
-  private customProviderType: ModelProviderType
+  protected customProviderType: ModelProviderType
 
   constructor(provider: ModelProvider, customProviderType?: ModelProviderType) {
     super()
