@@ -177,7 +177,7 @@ try{
  }
  assert.ok(fixtureRequests.every(request=>!request.path.includes('/image/generate')&&!request.path.includes('/image/edit')), 'An image was generated during the Android UI test')
  report.imageReferencePicker = ['native image creator', 'Venice Studio']
- await wait(() => evaluate('document.body.innerText.includes("1,25 DIEM") && document.body.innerText.includes("Crediti API inclusi: 5")'), 'Studio did not show the two distinct balances in Italian')
+ await wait(() => evaluate('document.body.innerText.includes("1,25 DIEM") && document.body.innerText.includes("Crediti: 5")'), 'Studio did not show the two distinct balances in Italian')
  report.veniceBalances = true
  await clickExpression('[...document.querySelectorAll("label")].find(e=>e.textContent.trim()==="Voce")')
  await wait(() => evaluate('!!document.querySelector(\'input[type="file"][accept="audio/*"]\') || [...document.querySelectorAll("button")].some(e=>e.textContent.trim()==="Carica modelli")'), 'Voice composer did not open')
