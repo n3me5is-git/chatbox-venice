@@ -160,7 +160,7 @@ const QWEN_THINKING_BUDGET_BY_LEVEL: Record<ReasoningEffortLevel, number> = {
 }
 
 const GPT_VERSION_PATTERN = /(?:^|\/)gpt-(\d+)(?=[.-]|$)/i
-const GPT_OSS_MODEL = /(?:^|\/)gpt-oss(?:[.-]|$)/i
+const GPT_OSS_MODEL = /(?:^|\/)gpt-oss(?:[.:-]|$)/i
 const GPT_EFFORT_MODELS = [GPT_OSS_MODEL, /(?:^|\/)o[1-9](?:[.-]|$)/i]
 // o-series models do not accept minimal/none to disable thinking.
 const OPENAI_NO_DISABLE_MODELS = [/(?:^|\/)o[1-9](?:[.-]|$)/i]
@@ -668,6 +668,9 @@ export function getReasoningControlCapabilities(
   }
   if (model && isOpenAICompatibleApiStyle(provider, model) && isDeepSeekThinkingModel(model)) {
     return { supported: true, kind: isDeepSeekReasoningEffortModel(modelId) ? 'deepseek-effort' : 'toggle' }
+  }
+  if (configuredCompatibleReasoning && GPT_OSS_MODEL.test(modelId)) {
+    return { supported: true, kind: 'compatible-reasoning' }
   }
   if (isOpenAIStyleEffectiveProvider(effectiveProvider) && isGptEffortModel(modelId)) {
     return { supported: true, kind: 'openai-effort' }
