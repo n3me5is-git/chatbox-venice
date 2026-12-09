@@ -105,7 +105,10 @@ describe('mobile request native streaming', () => {
     const url = 'http://192.168.0.42/v1/chat/completions'
     vi.mocked(createNativeResponse).mockRejectedValue(new Error('HTTP redirect rejected; use the final server URL'))
     await expect(handleMobileRequest(url, 'POST', new Headers(), body)).rejects.toThrow('Enter the final API URL')
-    expect(createNativeResponse).toHaveBeenCalledWith(expect.objectContaining({ url, redirect: 'error' }), expect.anything())
+    expect(createNativeResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ url, redirect: 'error' }),
+      expect.objectContaining({ responseTimeoutMs: 300_000 })
+    )
     expect(CapacitorHttp.request).not.toHaveBeenCalled()
   })
 
@@ -121,6 +124,7 @@ describe('mobile request native streaming', () => {
     expect(await response.text()).toBe('RIFF')
     expect(CapacitorHttp.request).toHaveBeenCalledWith(expect.objectContaining({
       url, disableRedirects: true, responseType: 'arraybuffer', dataType: 'file',
+      connectTimeout: 15_000, readTimeout: 300_000,
       headers: { 'content-type': expect.stringMatching(/^multipart\/form-data; boundary=/) },
     }))
     const request = vi.mocked(CapacitorHttp.request).mock.calls[0][0]

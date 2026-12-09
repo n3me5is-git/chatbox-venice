@@ -45,5 +45,16 @@ describe('session attachment RAG model providers', () => {
       modelString: 'openai:text-embedding-3-large',
       source: 'default-embedding-model',
     })
+    expect(resolution.timeoutMs).toBeUndefined()
+  })
+
+  test('allows up to five minutes for a configured LAN embedding provider', async () => {
+    getSettingsMock.mockReturnValue({
+      defaultEmbeddingModel: { provider: 'local-provider', model: 'qwen3-embedding' },
+      providers: { 'local-provider': { apiHost: 'http://192.168.0.2:8780/v1', apiKey: 'local' } },
+    })
+    const { getSessionAttachmentEmbeddingProviderWithResolution } = await import('./model-providers')
+    const resolution = await getSessionAttachmentEmbeddingProviderWithResolution()
+    expect(resolution.timeoutMs).toBe(300_000)
   })
 })
