@@ -58,6 +58,7 @@ import { ChatGPTSubscriptionSettings } from '@/components/settings/provider/Chat
 import { VeniceSearchSettings, VeniceImageSettings, VeniceModuleSettings } from '@/components/settings/provider/VeniceSettings'
 import { SettingRow, SettingSwitchRow, SettingsPage, SettingsSection } from '@/components/settings/SettingsLayout'
 import { AppTooltip as Tooltip } from '@/components/ui/tooltip'
+import { forkT } from '@/i18n/fork'
 import { useOAuth } from '@/hooks/useOAuth'
 import { useOAuthProviders } from '@/hooks/useOAuthProviders'
 import { enrichModelsFromRegistry, forceRefreshRegistry, useModelRegistryVersion } from '@/packages/model-registry'
@@ -65,6 +66,7 @@ import { getModelSettingUtil } from '@/packages/model-setting-utils'
 import platform from '@/platform'
 import { settingsStore, useLanguage, useProviderSettings, useSettingsStore } from '@/stores/settingsStore'
 import { add as addToast } from '@/stores/toastActions'
+import { androidProviderHttpAddressError, getAndroidProviderHttp } from '@/utils/android-provider-http'
 import { type ModelTestState, testModelCapabilities } from '@/utils/model-tester'
 
 export const Route = createFileRoute('/settings/provider/$providerId')({
@@ -383,20 +385,24 @@ function ProviderSettings({ providerId }: { providerId: string }) {
         await forceRefreshRegistry()
       }
       const modelConfig = getModelSettingUtil(baseInfo.id, baseInfo.isCustom ? baseInfo.type : undefined)
-      const modelList = await modelConfig.getMergeOptionGroups({
-        ...baseInfo?.defaultSettings,
-        ...providerSettings,
-      })
+      const catalogSettings = { ...baseInfo.defaultSettings, ...providerSettings }
+      const androidHttp = getAndroidProviderHttp(catalogSettings.apiHost || '')
+      if (androidHttp === 'blocked') {
+        addToast(androidProviderHttpAddressError())
+        return
+      }
+      const modelList = await modelConfig.getMergeOptionGroups(catalogSettings, androidHttp === 'local')
 
       if (modelList.length) {
         setFetchedModels(modelList)
       } else {
         addToast(t('Failed to fetch models'))
       }
-      setFetchingModels(false)
     } catch (error) {
       console.error('Failed to fetch models', error)
+      addToast(error instanceof Error ? error.message : t('Failed to fetch models'))
       setFetchedModels(undefined)
+    } finally {
       setFetchingModels(false)
     }
   }
@@ -498,6 +504,7 @@ function ProviderSettings({ providerId }: { providerId: string }) {
     (platform.type === 'web' &&
       (baseInfo.id === ModelProviderEnum.OpenCodeGo || baseInfo.id === ModelProviderEnum.OpenCodeZen))
   const customApiHost = normalizeAPIHost(providerSettings, baseInfo.type)
+  const customAndroidHttp = baseInfo.isCustom ? getAndroidProviderHttp(customApiHost.apiHost) : undefined
   const azureEndpoint = normalizeAzureEndpoint(providerSettings?.endpoint || baseInfo.defaultSettings?.endpoint || '')
   const hasConnectionSettings =
     baseInfo.isCustom ||
@@ -796,6 +803,7 @@ function ProviderSettings({ providerId }: { providerId: string }) {
                       data-testid={TestId.settings.providerApiHost}
                       aria-label={t('API Host') ?? undefined}
                       value={providerSettings?.apiHost}
+                      error={customAndroidHttp === 'blocked' ? androidProviderHttpAddressError() : undefined}
                       placeholder={baseInfo.defaultSettings?.apiHost}
                       onChange={handleApiHostChange}
                       inputMode="url"
@@ -803,6 +811,11 @@ function ProviderSettings({ providerId }: { providerId: string }) {
                       autoCorrect="off"
                       spellCheck={false}
                     />
+                    {customAndroidHttp === 'local' && (
+                      <Text size="xs" c="dimmed">
+                        {forkT('This local HTTP connection sends messages and API keys without encryption.')}
+                      </Text>
+                    )}
                     {providerSettings?.apiHost?.includes('aihubmix.com') && (
                       <Flex align="center" gap={4}>
                         <ScalableIcon icon={IconDiscount2} size={14} color="var(--chatbox-tint-tertiary)" />

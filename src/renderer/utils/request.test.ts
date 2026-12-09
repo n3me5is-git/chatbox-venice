@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   platform: { type: 'desktop', getVersion: vi.fn(async () => '1.0.0') },
+  capacitorPlatform: 'web',
   desktopDirectRequest: vi.fn(),
   mobileRequest: vi.fn(),
 }))
 
 vi.mock('@/platform', () => ({ default: mocks.platform }))
+vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => mocks.capacitorPlatform } }))
 vi.mock('./desktop-direct-request', () => ({ desktopDirectRequestFromWindow: mocks.desktopDirectRequest }))
 vi.mock('./mobile-request', () => ({ handleMobileRequest: mocks.mobileRequest }))
 
@@ -15,6 +17,7 @@ import { apiRequest } from './request'
 describe('provider API request routing', () => {
   afterEach(() => {
     mocks.platform.type = 'desktop'
+    mocks.capacitorPlatform = 'web'
     mocks.platform.getVersion.mockClear()
     mocks.desktopDirectRequest.mockReset()
     mocks.mobileRequest.mockReset()
@@ -72,6 +75,35 @@ describe('provider API request routing', () => {
     )
     expect(mocks.desktopDirectRequest).not.toHaveBeenCalled()
   })
+
+  it.each(['localhost', '127.0.0.1', '[::1]', '192.168.10.2', '10.0.0.2', '172.31.0.2'])(
+    'uses the native Android connection for %s with compatibility disabled',
+    async (host) => {
+      mocks.platform.type = 'mobile'
+      mocks.capacitorPlatform = 'android'
+      const url = `http://${host}:11434/v1/models`
+      mocks.mobileRequest.mockResolvedValue(new Response('{}'))
+      const fetch = vi.fn()
+      vi.stubGlobal('fetch', fetch)
+      await apiRequest.get(url, { Authorization: 'Bearer fixture' })
+      expect(mocks.mobileRequest).toHaveBeenCalledWith(url, 'GET', expect.any(Headers), undefined, undefined)
+      expect((mocks.mobileRequest.mock.calls[0][2] as Headers).get('CHATBOX-TARGET-URI')).toBeNull()
+      expect(fetch).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['203.0.113.42', '172.32.0.1', '192.168.10.2.example.com', 'localhost.example.com', 'localhost@203.0.113.42'])(
+    'rejects HTTP for %s before invoking any transport',
+    async (host) => {
+      mocks.platform.type = 'mobile'
+      mocks.capacitorPlatform = 'android'
+      const fetch = vi.fn()
+      vi.stubGlobal('fetch', fetch)
+      await expect(apiRequest.get(`http://${host}/v1/models`, {}, { useProxy: true })).rejects.toThrow('Use HTTPS')
+      expect(mocks.mobileRequest).not.toHaveBeenCalled()
+      expect(fetch).not.toHaveBeenCalled()
+    }
+  )
 
   it('preserves the ApiError contract for failed desktop direct responses', async () => {
     mocks.desktopDirectRequest.mockResolvedValue(

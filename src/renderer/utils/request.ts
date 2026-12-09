@@ -3,6 +3,7 @@ import platform from '@/platform'
 import { backgroundStreamPrototypeEnabled } from '@/native/background-stream'
 import { ApiError, BaseError, NetworkError } from '../../shared/models/errors'
 import { isLocalHost } from '../../shared/utils/network_utils'
+import { androidProviderHttpAddressError, getAndroidProviderHttp } from './android-provider-http'
 import { desktopDirectRequestFromWindow } from './desktop-direct-request'
 import { handleMobileRequest } from './mobile-request'
 
@@ -57,10 +58,15 @@ function buildHeaders(options: RequestOptions, url: string): Headers {
 
 async function doRequest(url: string, options: RequestOptions): Promise<Response> {
   const { signal, retry = 3, useProxy = false, body, method } = options
+  const androidHttp = platform.type === 'mobile' ? getAndroidProviderHttp(url) : undefined
+  if (androidHttp === 'blocked') {
+    throw new NetworkError(androidProviderHttpAddressError(), URL.canParse(url) ? new URL(url).origin : '')
+  }
+  const localAndroidHttp = androidHttp === 'local'
   let requestUrl = url
   const headers = buildHeaders(options, url)
   const nativeBackgroundStream =
-    platform.type === 'mobile' && backgroundStreamPrototypeEnabled && isBackgroundStreamRequest(url, body, headers)
+    platform.type === 'mobile' && !localAndroidHttp && backgroundStreamPrototypeEnabled && isBackgroundStreamRequest(url, body, headers)
 
   if (useProxy && !isLocalHost(url) && platform.type !== 'mobile' && platform.type !== 'desktop') {
     const version = await platform.getVersion()
@@ -70,7 +76,7 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
 
   const makeRequest = async () => {
     let res: Response
-    if (platform.type === 'mobile' && (useProxy || nativeBackgroundStream)) {
+    if (localAndroidHttp || (platform.type === 'mobile' && (useProxy || nativeBackgroundStream))) {
       res = await handleMobileRequest(requestUrl, method, headers, body, signal)
     } else if (platform.type === 'desktop' && useProxy && !isLocalHost(url)) {
       res = await desktopDirectRequestFromWindow(requestUrl, method, headers, body, signal)
@@ -91,7 +97,7 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
     return res
   }
 
-  return retryRequest(makeRequest, nativeBackgroundStream ? 0 : retry, requestUrl)
+  return retryRequest(makeRequest, nativeBackgroundStream || localAndroidHttp ? 0 : retry, requestUrl)
 }
 
 export const apiRequest = {

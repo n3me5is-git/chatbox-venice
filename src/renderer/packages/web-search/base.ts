@@ -2,6 +2,7 @@ import { CapacitorHttp } from '@capacitor/core'
 import type { SearchResult } from '@shared/types'
 import { type FetchOptions, ofetch } from 'ofetch'
 import platform from '@/platform'
+import { androidProviderHttpAddressError, getAndroidProviderHttp } from '@/utils/android-provider-http'
 import { CHATBOX_BUILD_PLATFORM } from '@/variables'
 
 const IOS_USER_AGENT =
@@ -79,6 +80,8 @@ abstract class WebSearch {
 
   async fetch(url: string, options: FetchOptions) {
     if (platform.type === 'mobile') {
+      const androidHttp = getAndroidProviderHttp(url)
+      if (androidHttp === 'blocked') throw new Error(androidProviderHttpAddressError())
       const method = options.method ?? 'GET'
       const responseType =
         options.responseType === 'text' ? 'text' : options.responseType === 'json' ? 'json' : undefined
@@ -93,6 +96,7 @@ abstract class WebSearch {
         headers,
         params: options.query,
         data: options.body,
+        ...(androidHttp === 'local' ? { disableRedirects: true } : {}),
         ...(responseType ? { responseType } : {}),
       })
       return response.data

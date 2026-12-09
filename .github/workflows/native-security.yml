@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['native/**', 'scripts/configure-fork-android.mjs', 'scripts/build-windows-security.ps1', 'scripts/test-windows-workspace-shell.ps1', '.github/workflows/native-security.yml']
+    paths: ['native/**', 'scripts/configure-fork-android.mjs', 'scripts/build-windows-security.ps1', 'scripts/test-windows-workspace-shell.ps1', 'scripts/test-android-provider-http.mjs', 'src/renderer/utils/*request.ts', 'src/renderer/utils/android-provider-http.ts', '.github/workflows/native-security.yml']
   pull_request:
-    paths: ['native/**', 'scripts/configure-fork-android.mjs', 'scripts/build-windows-security.ps1', 'scripts/test-windows-workspace-shell.ps1', '.github/workflows/native-security.yml']
+    paths: ['native/**', 'scripts/configure-fork-android.mjs', 'scripts/build-windows-security.ps1', 'scripts/test-windows-workspace-shell.ps1', 'scripts/test-android-provider-http.mjs', 'src/renderer/utils/*request.ts', 'src/renderer/utils/android-provider-http.ts', '.github/workflows/native-security.yml']
 permissions:
   contents: read
 concurrency:
@@ -81,8 +81,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Prepare native test fixture
         run: |
-          mkdir -p release/app/dist/renderer
-          echo '<!doctype html><title>Keystore runtime tests</title>' > release/app/dist/renderer/index.html
+          node scripts/test-android-provider-http.mjs --prepare
           pnpm exec cap add android
           node scripts/configure-fork-android.mjs
           node scripts/prepare-paddle-android.mjs --test-models
@@ -116,7 +115,9 @@ jobs:
             adb shell input text 123456
             adb shell input keyevent 66
             adb shell wm dismiss-keyguard
-            cd android && ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.n3me5is.chatboxvenice.VaultKeyDeviceTest,io.github.n3me5is.chatboxvenice.MicrophoneDeviceTest,io.github.n3me5is.chatboxvenice.CollaborationDeviceTest,io.github.n3me5is.chatboxvenice.PaddleOCRDeviceTest,io.github.n3me5is.chatboxvenice.SessionFolderDeviceTest --no-daemon
+            (cd android && ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=io.github.n3me5is.chatboxvenice.VaultKeyDeviceTest,io.github.n3me5is.chatboxvenice.MicrophoneDeviceTest,io.github.n3me5is.chatboxvenice.CollaborationDeviceTest,io.github.n3me5is.chatboxvenice.PaddleOCRDeviceTest,io.github.n3me5is.chatboxvenice.SessionFolderDeviceTest --no-daemon)
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            node scripts/test-android-provider-http.mjs --run
       - name: Save Android device test reports
         if: always()
         uses: actions/upload-artifact@v4

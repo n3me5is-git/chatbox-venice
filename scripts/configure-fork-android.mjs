@@ -9,7 +9,13 @@ for (const permission of ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'CAMERA', 'US
 }
 // QR scanning stays optional on camera-less devices.
 if (!xml.includes('android.hardware.camera')) xml = xml.replace('<application', '<uses-feature android:name="android.hardware.camera" android:required="false" /><application')
-if (!xml.includes('android:usesCleartextTraffic=')) xml = xml.replace('<application', '<application android:usesCleartextTraffic="false"')
+// Android's manifest cannot express private IP ranges. Enable the platform
+// transport, then restrict provider HTTP to local addresses in the app.
+// The Capacitor WebView retains its default mixed-content policy.
+xml = xml.replace(/<application\b([^>]*)>/, (_, attributes) =>
+  '<application' + attributes.replace(/\s+android:usesCleartextTraffic\s*=\s*(?:"[^"]*"|'[^']*')/g, '') +
+  ' android:usesCleartextTraffic="true">'
+)
 writeFileSync(manifest, xml)
 if (!xml.includes('SharingBackgroundService')) { xml = xml.replace('</application>', '<service android:name=".SharingBackgroundService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="remoteMessaging" /></application>'); writeFileSync(manifest, xml) }
 if (!xml.includes('KnowledgeIndexingBackgroundService')) { xml = xml.replace('</application>', '<service android:name=".KnowledgeIndexingBackgroundService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="dataSync" /></application>'); writeFileSync(manifest, xml) }

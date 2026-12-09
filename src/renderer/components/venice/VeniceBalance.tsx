@@ -23,7 +23,7 @@ export function VeniceBalance() {
         <Text size="xs" c="dimmed">Venice</Text>
         {amounts.USD !== undefined && <Text size="xs">· ${number(amounts.USD)} USD</Text>}
         <Text size="xs">· {amounts.DIEM === undefined ? ft('DIEM balance unavailable') : `${number(amounts.DIEM)} DIEM`}</Text>
-        {amounts.BUNDLED_CREDITS !== undefined && <Text size="xs">· {ft('Included API credits: {{amount}}', { amount: number(amounts.BUNDLED_CREDITS) })}</Text>}
+        {amounts.BUNDLED_CREDITS !== undefined && <Text size="xs">· {ft('Credits: {{amount}}', { amount: number(amounts.BUNDLED_CREDITS) })}</Text>}
       </> : <Text size="xs" c="dimmed">{query.isError ? ft('Venice · balance unavailable') : ft('Venice · loading balance…')}</Text>}
       <ActionIcon variant="subtle" size="sm" aria-label={ft('Refresh Venice balance')} loading={query.isFetching} onClick={() => void query.refetch()}><IconRefresh size={14} /></ActionIcon>
     </Group>

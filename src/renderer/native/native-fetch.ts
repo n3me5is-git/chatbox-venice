@@ -1,3 +1,4 @@
+import { androidProviderHttpAddressError, getAndroidProviderHttp } from '@/utils/android-provider-http'
 import { createNativeResponse } from './stream-http'
 
 /** Fetch-compatible text transport for the native MCP SDK clients. */
@@ -6,6 +7,8 @@ export const nativeFetch: typeof fetch = async (input, init) => {
   if (!['http:', 'https:'].includes(new URL(request.url).protocol)) {
     throw new TypeError('Native fetch requires an HTTP or HTTPS URL')
   }
+  const androidHttp = getAndroidProviderHttp(request.url)
+  if (androidHttp === 'blocked') throw new TypeError(androidProviderHttpAddressError())
   if (request.signal.aborted) throw request.signal.reason ?? new DOMException('Aborted', 'AbortError')
   if (request.redirect === 'manual') {
     throw new TypeError('Native fetch does not support manual redirects')
@@ -20,7 +23,7 @@ export const nativeFetch: typeof fetch = async (input, init) => {
   const body = request.body === null ? undefined : await request.text()
   if (request.signal.aborted) throw request.signal.reason ?? new DOMException('Aborted', 'AbortError')
   return createNativeResponse(
-    { url: request.url, method: request.method, headers, body, redirect: request.redirect },
+    { url: request.url, method: request.method, headers, body, redirect: androidHttp === 'local' ? 'error' : request.redirect },
     { signal: request.signal }
   )
 }

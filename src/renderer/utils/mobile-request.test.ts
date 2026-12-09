@@ -4,7 +4,12 @@ import { createNativeResponse } from '@/native/stream-http'
 import { handleMobileRequest } from './mobile-request'
 
 vi.mock('@/native/stream-http', () => ({ createNativeResponse: vi.fn() }))
-vi.mock('@capacitor/core', () => ({ CapacitorHttp: { request: vi.fn() }, registerPlugin: vi.fn() }))
+const mocks = vi.hoisted(() => ({ platform: 'web' }))
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { getPlatform: () => mocks.platform },
+  CapacitorHttp: { request: vi.fn() },
+  registerPlugin: vi.fn(),
+}))
 
 const body = JSON.stringify({ stream: true })
 const send = (signal?: AbortSignal) =>
@@ -15,7 +20,10 @@ describe('mobile request native streaming', () => {
     vi.clearAllMocks()
     vi.mocked(createNativeResponse).mockResolvedValue(new Response(null, { status: 200 }))
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    mocks.platform = 'web'
+  })
 
   test('passes the original signal and preserves response metadata', async () => {
     const controller = new AbortController()
@@ -90,5 +98,32 @@ describe('mobile request native streaming', () => {
     })
     expect(await (await handleMobileRequest('https://example.com', 'POST', new Headers(), '{}')).text()).toBe('{}')
     expect(createNativeResponse).not.toHaveBeenCalled()
+  })
+
+  test('uses the pinned native stream without following redirects for local Android HTTP', async () => {
+    mocks.platform = 'android'
+    const url = 'http://192.168.0.42/v1/chat/completions'
+    vi.mocked(createNativeResponse).mockRejectedValue(new Error('HTTP redirect rejected; use the final server URL'))
+    await expect(handleMobileRequest(url, 'POST', new Headers(), body)).rejects.toThrow('Enter the final API URL')
+    expect(createNativeResponse).toHaveBeenCalledWith(expect.objectContaining({ url, redirect: 'error' }), expect.anything())
+    expect(CapacitorHttp.request).not.toHaveBeenCalled()
+  })
+
+  test('decodes Android native binary responses and preserves multipart upload boundaries', async () => {
+    mocks.platform = 'android'
+    const url = 'http://127.0.0.1/v1/audio'
+    const form = new FormData()
+    form.set('file', new Blob(['fixture audio']), 'test.wav')
+    vi.mocked(CapacitorHttp.request).mockResolvedValue({
+      status: 200, headers: { 'Content-Type': 'audio/wav' }, data: 'UklGRg==', url,
+    })
+    const response = await handleMobileRequest(url, 'POST', new Headers(), form)
+    expect(await response.text()).toBe('RIFF')
+    expect(CapacitorHttp.request).toHaveBeenCalledWith(expect.objectContaining({
+      url, disableRedirects: true, responseType: 'arraybuffer', dataType: 'file',
+      headers: { 'content-type': expect.stringMatching(/^multipart\/form-data; boundary=/) },
+    }))
+    const request = vi.mocked(CapacitorHttp.request).mock.calls[0][0]
+    expect(atob(request.data as string)).toContain('fixture audio')
   })
 })

@@ -10,5 +10,5 @@ export interface ModelSettingUtil {
     providerBaseInfo?: ProviderBaseInfo
   ): Promise<string>
   // 获取该provider远程的模型组
-  getMergeOptionGroups(providerSettings: ProviderSettings): Promise<ProviderModelInfo[]>
+  getMergeOptionGroups(providerSettings: ProviderSettings, requireProviderResponse?: boolean): Promise<ProviderModelInfo[]>
 }
