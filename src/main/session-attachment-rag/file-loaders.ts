@@ -69,7 +69,7 @@ function getEmbeddingBatchTimeoutMs() {
 export interface SessionAttachmentWorkerDependencies {
   getContent(storageKey: string): Promise<string | null | undefined>
   resolveEmbeddingProvider(): Promise<SessionAttachmentEmbeddingProviderResolution>
-  embedValues(model: EmbeddingModel, values: string[]): Promise<number[][]>
+  embedValues(model: EmbeddingModel, values: string[], timeoutMs?: number): Promise<number[][]>
 }
 
 async function ensureAttachmentNotCanceled(attachmentId: number) {
@@ -103,9 +103,8 @@ function isTransientEmbeddingError(error: unknown): boolean {
   return false
 }
 
-export async function embedManyWithRetry(model: EmbeddingModel, values: string[]) {
+export async function embedManyWithRetry(model: EmbeddingModel, values: string[], timeoutMs = getEmbeddingBatchTimeoutMs()) {
   let attempt = 0
-  const timeoutMs = getEmbeddingBatchTimeoutMs()
   const deadline = Date.now() + timeoutMs
 
   while (true) {
@@ -162,7 +161,7 @@ export async function embedManyWithRetry(model: EmbeddingModel, values: string[]
 const defaultWorkerDependencies: SessionAttachmentWorkerDependencies = {
   getContent: getStoreBlob,
   resolveEmbeddingProvider: getSessionAttachmentEmbeddingProviderWithResolution,
-  embedValues: async (model, values) => (await embedManyWithRetry(model, values)).embeddings,
+  embedValues: async (model, values, timeoutMs) => (await embedManyWithRetry(model, values, timeoutMs)).embeddings,
 }
 
 function validateEmbeddingBatch(embeddings: number[][], expectedCount: number, expectedDimension?: number) {
@@ -226,10 +225,11 @@ async function embedAttachmentChunks(params: {
   startIndex: number
   embeddingModel: EmbeddingModel
   embeddingDimension: number
+  timeoutMs?: number
   dependencies: SessionAttachmentWorkerDependencies
   prefetchedFirstEmbedding?: number[]
 }) {
-  const { attachment, chunks, startIndex, embeddingModel, embeddingDimension, dependencies, prefetchedFirstEmbedding } =
+  const { attachment, chunks, startIndex, embeddingModel, embeddingDimension, timeoutMs, dependencies, prefetchedFirstEmbedding } =
     params
   const indexName = `sa_${attachment.id}`
 
@@ -241,10 +241,10 @@ async function embedAttachmentChunks(params: {
     if (index === 0 && prefetchedFirstEmbedding) {
       embeddings = [prefetchedFirstEmbedding]
       if (batchValues.length > 1) {
-        embeddings.push(...(await dependencies.embedValues(embeddingModel, batchValues.slice(1))))
+        embeddings.push(...(await dependencies.embedValues(embeddingModel, batchValues.slice(1), timeoutMs)))
       }
     } else {
-      embeddings = await dependencies.embedValues(embeddingModel, batchValues)
+      embeddings = await dependencies.embedValues(embeddingModel, batchValues, timeoutMs)
     }
     validateEmbeddingBatch(embeddings, batchValues.length, embeddingDimension)
     await ensureAttachmentNotCanceled(attachment.id)
@@ -341,7 +341,7 @@ async function processAttachmentFromScratch(
   )
 
   const chunks = await listSessionAttachmentChunks(attachment.id)
-  const firstEmbeddings = await dependencies.embedValues(embeddingModel, [chunks[0].embeddedText])
+  const firstEmbeddings = await dependencies.embedValues(embeddingModel, [chunks[0].embeddedText], embeddingResolution.timeoutMs)
   validateEmbeddingBatch(firstEmbeddings, 1)
   const embeddingDimension = firstEmbeddings[0].length
   await ensureAttachmentNotCanceled(attachment.id)
@@ -368,6 +368,7 @@ async function processAttachmentFromScratch(
     startIndex: 0,
     embeddingModel,
     embeddingDimension,
+    timeoutMs: embeddingResolution.timeoutMs,
     dependencies,
     prefetchedFirstEmbedding: firstEmbeddings[0],
   })
@@ -394,6 +395,7 @@ async function processAttachment(attachmentId: number, dependencies: SessionAtta
         startIndex: continuation.embeddedChunks,
         embeddingModel: embeddingResolution.provider,
         embeddingDimension: continuation.embeddingDimension,
+        timeoutMs: embeddingResolution.timeoutMs,
         dependencies,
       })
     } catch (error) {

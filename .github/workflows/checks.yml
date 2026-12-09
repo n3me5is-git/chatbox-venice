@@ -40,6 +40,8 @@ jobs:
         run: pnpm exec vitest run src/shared/context/builder.test.ts src/renderer/platform/filter_writer.test.ts packages/chatbox-core/src/application/session/SessionService.test.ts packages/chatbox-core/src/application/session/session-compaction-command.test.ts packages/chatbox-core/src/application/context/CompactionService.test.ts src/renderer/stores/session/agent-harness.test.ts src/renderer/packages/context-management/compaction.test.ts src/renderer/components/chat/CompactionStatus.test.tsx src/renderer/components/chat/MessageList.test.tsx src/renderer/components/chat/Message.test.tsx
       - name: Ollama reasoning wire format and resumed tool calls
         run: pnpm exec vitest run src/shared/models/utils/ollama-reasoning-fetch.test.ts src/shared/providers/definitions/models/reasoning-request-options.test.ts packages/chatbox-core/src/generation/BasicGenerationPreparation.test.ts
+      - name: Local provider response and knowledge deadlines
+        run: pnpm exec vitest run src/shared/utils/network_utils.test.ts src/shared/knowledge-request-deadline.test.ts src/renderer/utils/mobile-request.test.ts src/renderer/packages/knowledge-collections/llm-reasoning.test.ts src/main/session-attachment-rag/model-providers.test.ts src/main/session-attachment-rag/file-loaders.test.ts
       - name: Reply selection annotations on desktop and mobile
         run: pnpm exec vitest run src/renderer/components/chat/ReplyAnnotations.test.tsx src/renderer/components/InputBox/MessageInputField.test.tsx packages/chatbox-i18n/src/resources.test.ts
       - name: Tail-branch scrolling, DeepSeek adapters and Venice isolation
@@ -244,7 +246,8 @@ jobs:
   ui:
     name: Simulated UI and browser checks
     if: inputs.test_scope != 'unit'
-    runs-on: ubuntu-latest
+    # The WebRTC end-to-end fixture uses the coturn package from Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

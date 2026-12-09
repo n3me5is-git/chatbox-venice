@@ -42,6 +42,8 @@ describe('isLocalHost', () => {
     expect(isLocalHost('https://api.openai.com')).toBe(false)
     expect(isLocalHost('https://google.com')).toBe(false)
     expect(isLocalHost('https://8.8.8.8')).toBe(false)
+    expect(isLocalHost('http://192.168.example.com')).toBe(false)
+    expect(isLocalHost('http://threadbox@10.example.com')).toBe(false)
   })
 
   it('returns false for malformed URLs', () => {

@@ -4,6 +4,7 @@ import { getProviderSettings } from '../../shared/models'
 import { DashScopeRerankClient, isDashScopeHost } from '../knowledge-base/dashscope-rerank-client'
 import { getChatboxAPIOrigin } from '../../shared/request/chatboxai_pool'
 import { parseKnowledgeBaseModelString } from '../../shared/utils/knowledge-base-model-parser'
+import { isLocalHost, LOCAL_PROVIDER_TIMEOUT_MS } from '../../shared/utils/network_utils'
 import { sentry } from '../adapters/sentry'
 import { cache } from '../cache'
 import { createEmbeddingProviderFromModelString } from '../knowledge-base/model-providers'
@@ -19,6 +20,7 @@ export type SessionAttachmentEmbeddingProviderResolution = {
   provider: EmbeddingModel
   modelString: string
   source: 'chatbox-ai-license' | 'default-embedding-model'
+  timeoutMs?: number
 }
 
 export function getSessionAttachmentEmbeddingModelString(): string | undefined {
@@ -41,10 +43,13 @@ export async function getSessionAttachmentEmbeddingProviderWithResolution(): Pro
 
   try {
     const provider = await createEmbeddingProviderFromModelString(embeddingModel)
+    const parsed = parseKnowledgeBaseModelString(embeddingModel)
+    const apiHost = parsed && settings.providers?.[parsed.providerId]?.apiHost
     return {
       provider,
       modelString: embeddingModel,
       source,
+      ...(apiHost && isLocalHost(apiHost) ? { timeoutMs: LOCAL_PROVIDER_TIMEOUT_MS } : {}),
     }
   } catch (error) {
     log.error(`[MODEL] Failed to resolve session attachment embedding provider: ${embeddingModel}`, error)

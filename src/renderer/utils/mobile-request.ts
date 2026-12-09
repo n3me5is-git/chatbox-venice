@@ -1,5 +1,6 @@
 import { CapacitorHttp } from '@capacitor/core'
 import { backgroundStreamFetch, isBackgroundStreamRequest } from '@shared/utils/background-stream'
+import { LOCAL_PROVIDER_TIMEOUT_MS } from '@shared/utils/network_utils'
 import {
   backgroundStreamBridge,
   backgroundStreamPrototypeEnabled,
@@ -60,7 +61,7 @@ async function handleDefaultMobileRequest(
         url, method, headers: { ...headerObj, Accept: 'text/event-stream' }, body: body as string,
         ...(localHttp ? { redirect: 'error' as const } : {}),
       },
-      { signal }
+      { signal, ...(localHttp ? { responseTimeoutMs: LOCAL_PROVIDER_TIMEOUT_MS } : {}) }
     ).catch((error: unknown) => {
       if (localHttp && error instanceof Error && error.message.startsWith('HTTP redirect rejected')) {
         throw new Error(androidProviderHttpRedirectError())
@@ -95,7 +96,7 @@ async function handleDefaultMobileRequest(
     data,
     responseType: localHttp ? 'arraybuffer' : 'text',
     ...(encodeBinary ? { dataType: 'file' } : {}),
-    ...(localHttp ? { disableRedirects: true, connectTimeout: 15_000, readTimeout: 120_000 } : {}),
+    ...(localHttp ? { disableRedirects: true, connectTimeout: 15_000, readTimeout: LOCAL_PROVIDER_TIMEOUT_MS } : {}),
   })
   signal?.throwIfAborted()
 
