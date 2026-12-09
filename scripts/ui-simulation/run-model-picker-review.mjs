@@ -206,6 +206,25 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
     }
   }
   await viewport(412, 915, true)
+  await click(byText('Test chat model details'))
+  await click(byText('Open chat model picker'))
+  const chatDetail = `[...document.querySelectorAll('.mantine-Drawer-body')].find(e=>e.offsetHeight&&e.textContent.includes('Options allowed by the catalog'))`
+  const otherDetailButton = `[...document.querySelectorAll('[role="option"], [data-testid="model-option"]')].find(e=>e.textContent.includes('Other chat fixture'))?.querySelector('button[aria-label="Model details"]')`
+  await click(otherDetailButton)
+  await wait(() => evaluate(`!!(${chatDetail}) && (${chatDetail}).textContent.includes('modal-fixture-1')`), 'The non-selected chat model detail did not open')
+  await swipe(chatDetail)
+  assert.ok(await evaluate(`(${chatDetail}).scrollTop > 100`), 'The non-selected chat model details could not be scrolled with a finger')
+  assert.equal(await evaluate('Boolean(window.__detailFixtureSelected)'), false)
+  await evaluate('window.__simulationBack()')
+  await wait(() => evaluate(`!!(${otherDetailButton})?.offsetHeight`), 'Closing model details did not restore the chat model list')
+  await click(byLabel('Selected model details'))
+  await wait(() => evaluate(`!!(${chatDetail}) && (${chatDetail}).textContent.includes('modal-fixture-0')`), 'Selected chat model details did not open')
+  await swipe(chatDetail)
+  assert.ok(await evaluate(`(${chatDetail}).scrollTop > 100`), 'Selected chat model details could not be scrolled with a finger')
+  await evaluate('window.__simulationBack()')
+  await wait(() => evaluate(`!(${chatDetail})`), 'Selected model details did not close')
+  await click(byText('Close chat model fixture'))
+  report.chatModelDetailTouchScroll = ['selected', 'other']
   report.unifiedImageSelector = ['1440x1100 mouse', '360x800 touch']
   await writeFile(path.join(output,'model-picker-report.json'), JSON.stringify(report,null,2))
 }

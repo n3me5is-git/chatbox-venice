@@ -43,7 +43,7 @@ import {
   SELECTED_CLASS,
 } from './constants'
 import { DetailCard } from './DetailCard'
-import { SelectedModel, SelectedModelDetails } from './SelectedModel'
+import { ModelDetailsModal, SelectedModel } from './SelectedModel'
 import { filterModelsForSelector } from './filterModels'
 import { GenericProviderRows } from './GenericProviderRows'
 import { searchGenericModel, toProviderModelInfo } from './helpers'
@@ -95,7 +95,6 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
       const catalog=selectedProviderId===ModelProviderEnum.ChatboxAI?chatboxAIModelList?.models[selectedModelId]:undefined
       return {providerId:selectedProviderId,providerName:provider?.name||selectedProviderId,modelId:selectedModelId,name:known?.nickname||catalog?.modelName||selectedModelId,type:known?.type||catalog?.type,capabilities:known?.capabilities||catalog?.capabilities,vendorMetadata:known?.vendorMetadata,description:typeof known?.vendorMetadata?.description==='string'?known.vendorMetadata.description:undefined,pricing:catalog?.pricing}
     },[selectedProviderId,selectedModelId,providers,chatboxAIModelList])
-  useOverlayManager(!!mobileDetail,()=>setMobileDetail(null))
     const [desktopDetail, setDesktopDetail] = useState<DesktopDetailState | null>(null)
     const desktopDropdownRef = useRef<HTMLDivElement>(null)
     const desktopDetailRef = useRef<HTMLDivElement>(null)
@@ -272,6 +271,21 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
       const activeElement = document.activeElement
       if (activeElement instanceof HTMLElement) {
         activeElement.blur()
+      }
+    }
+
+    const showMobileDetail = (detail: DetailModel) => {
+      blurActiveElement()
+      setMobileOpen(false)
+      setMobileDetail(detail)
+    }
+
+    const closeModelDetails = () => {
+      if (mobileDetail) {
+        setMobileDetail(null)
+        setMobileOpen(true)
+      } else {
+        setSelectedDetail(null)
       }
     }
 
@@ -502,7 +516,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                   onSetAdvancedExpanded={setAdvancedExpanded}
                   onSelect={handleSelect}
                   onToggleFavorite={toggleFavorite}
-                  onShowMobileDetail={setMobileDetail}
+                  onShowMobileDetail={showMobileDetail}
                   onDesktopDetailOpen={openDesktopDetail}
                   onDesktopDetailClose={scheduleDesktopDetailClose}
                   onDisabledSelect={handleDisabledSelect}
@@ -525,7 +539,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 onToggleProvider={toggleProvider}
                 onSelect={handleSelect}
                 onToggleFavorite={toggleFavorite}
-                onShowMobileDetail={setMobileDetail}
+                onShowMobileDetail={showMobileDetail}
                 onDesktopDetailOpen={openDesktopDetail}
                 onDesktopDetailClose={scheduleDesktopDetailClose}
                 onDisabledSelect={handleDisabledSelect}
@@ -555,7 +569,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                   onSetAdvancedExpanded={setAdvancedExpanded}
                   onSelect={handleSelect}
                   onToggleFavorite={toggleFavorite}
-                  onShowMobileDetail={setMobileDetail}
+                  onShowMobileDetail={showMobileDetail}
                   onDesktopDetailOpen={openDesktopDetail}
                   onDesktopDetailClose={scheduleDesktopDetailClose}
                   onDisabledSelect={handleDisabledSelect}
@@ -578,7 +592,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 onToggleProvider={toggleProvider}
                 onSelect={handleSelect}
                 onToggleFavorite={toggleFavorite}
-                onShowMobileDetail={setMobileDetail}
+                onShowMobileDetail={showMobileDetail}
                 onDesktopDetailOpen={openDesktopDetail}
                 onDesktopDetailClose={scheduleDesktopDetailClose}
                 onDisabledSelect={handleDisabledSelect}
@@ -593,7 +607,14 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
     if (isMobile) {
       return (
         <>
-          <SelectedModelDetails model={selectedDetail} onClose={()=>setSelectedDetail(null)}/>
+          <ModelDetailsModal
+            model={mobileDetail ?? selectedDetail}
+            onClose={closeModelDetails}
+            upgradeLink={chatboxAIModelList?.links?.upgrade}
+            onUpgradeClick={() => {
+              if (pageName && mobileDetail) trackUpgradeModelClick(pageName, 'upgrade_modal', mobileDetail.modelId)
+            }}
+          />
           <Drawer.Root open={mobileOpen} onOpenChange={handleMobileOpenChange} noBodyStyles>
             <Drawer.Trigger asChild>{children}</Drawer.Trigger>
             <Drawer.Portal>
@@ -615,47 +636,12 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
               </Drawer.Content>
             </Drawer.Portal>
           </Drawer.Root>
-          <Drawer.Root
-            open={!!mobileDetail}
-            onOpenChange={(open) => {
-              if (!open) setMobileDetail(null)
-              blurActiveElement()
-            }}
-            noBodyStyles
-          >
-            <Drawer.Portal>
-              <Drawer.Overlay className="fixed inset-0 bg-chatbox-background-mask-overlay" />
-              <Drawer.Content className="fixed bottom-0 left-0 right-0 outline-none">
-                <Stack
-                  gap={0}
-                  className={clsx('rounded-t-[16px] border border-b-0 border-solid max-h-[90dvh] overflow-y-auto', MODEL_SELECTOR_SURFACE_CLASS)}
-                  style={DRAWER_SURFACE_STYLE}
-                >
-                  <div aria-hidden className="mx-auto my-3 h-1 w-14 rounded-full bg-chatbox-tint-tertiary opacity-70" />
-                  <Drawer.Title className="hidden">{t('Model details')}</Drawer.Title>
-                  {mobileDetail && (
-                    <DetailCard
-                      model={mobileDetail}
-                      pricingLink={chatboxAIModelList?.links?.modelPricing}
-                      upgradeLink={chatboxAIModelList?.links?.upgrade}
-                      onClose={() => setMobileDetail(null)}
-                      onUpgradeClick={() =>
-                        pageName && trackUpgradeModelClick(pageName, 'upgrade_modal', mobileDetail.modelId)
-                      }
-                      mobile
-                    />
-                  )}
-                  <div className="h-[--mobile-safe-area-inset-bottom] min-h-4" />
-                </Stack>
-              </Drawer.Content>
-            </Drawer.Portal>
-          </Drawer.Root>
         </>
       )
     }
 
     return (
-      <><SelectedModelDetails model={selectedDetail} onClose={()=>setSelectedDetail(null)}/><Combobox store={combobox} width={360} withinPortal {...comboboxProps}>
+      <><ModelDetailsModal model={selectedDetail} onClose={closeModelDetails}/><Combobox store={combobox} width={360} withinPortal {...comboboxProps}>
         <Combobox.Target targetType="button">
           {isValidElement(children) ? (
             cloneElement(children as ReactElement, {
@@ -699,6 +685,10 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
             >
               <DetailCard
                 model={desktopDetail.model}
+                onShowVendorDetails={() => {
+                  setSelectedDetail(desktopDetail.model)
+                  combobox.closeDropdown()
+                }}
                 pricingLink={desktopDetail.pricingLink}
                 upgradeLink={desktopDetail.upgradeLink}
                 onUpgradeClick={() =>

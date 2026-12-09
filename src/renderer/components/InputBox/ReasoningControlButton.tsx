@@ -5,6 +5,8 @@ import {
   getReasoningControlCapabilities,
   getReasoningControlLevel,
   getReasoningControlOptions,
+  isVeniceCatalogReasoningLevel,
+  type KnownReasoningControlLevel,
   type ReasoningControlDisabledReason,
   type ReasoningControlLevel,
   type ReasoningControlOption,
@@ -22,7 +24,7 @@ interface ReasoningControlButtonProps {
   onChange: (level: ReasoningControlLevel) => void
 }
 
-const LEVEL_COLORS: Record<ReasoningControlLevel, string> = {
+const LEVEL_COLORS: Record<KnownReasoningControlLevel, string> = {
   default: 'var(--chatbox-tint-tertiary)',
   off: 'var(--chatbox-tint-tertiary)',
   low: 'var(--chatbox-tint-secondary)',
@@ -89,7 +91,7 @@ export default function ReasoningControlButton({
                 'flex items-center gap-1 px-2 py-1 rounded-lg ' +
                 'hover:bg-[var(--chatbox-background-tertiary)] transition-colors'
               }
-              style={{ color: LEVEL_COLORS[level] }}
+              style={{ color: isVeniceCatalogReasoningLevel(level) ? LEVEL_COLORS.medium : LEVEL_COLORS[level] }}
               aria-label={t('Thinking: {{level}}', { level: levelLabel })}
             >
               {/* Icon-only collapsed state: the level text lives in the menu items,
@@ -99,7 +101,7 @@ export default function ReasoningControlButton({
           </Tooltip>
         </span>
       </Menu.Target>
-      <Menu.Dropdown data-testid={TestId.reasoning.menu}>
+      <Menu.Dropdown data-testid={TestId.reasoning.menu} style={{ maxHeight: 'min(60dvh, 360px)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
         <Menu.Label fw={600}>{t('Thinking Effort')}</Menu.Label>
         {options.map((item) => (
           <Menu.Item
@@ -117,7 +119,7 @@ export default function ReasoningControlButton({
   )
 }
 
-type ReasoningEffortLevel = Exclude<ReasoningControlLevel, 'default' | 'off'>
+type ReasoningEffortLevel = Exclude<KnownReasoningControlLevel, 'default' | 'off'>
 
 const REASONING_LEVEL_DOT_COUNTS: Record<ReasoningEffortLevel, number> = {
   low: 1,
@@ -163,7 +165,7 @@ function ReasoningLevelStatusIcon({
     )
   }
 
-  const activeDotCount = REASONING_LEVEL_DOT_COUNTS[level]
+  const activeDotCount = isVeniceCatalogReasoningLevel(level) ? 2 : REASONING_LEVEL_DOT_COUNTS[level]
   const dotSize = Math.max(2, Math.round(size * 0.2))
 
   return (
@@ -216,6 +218,7 @@ function getOptionLabel(option: ReasoningControlOption, t: (key: string) => stri
 }
 
 function getLevelLabel(level: ReasoningControlLevel, t: (key: string) => string): string {
+  if (isVeniceCatalogReasoningLevel(level)) return level.slice('venice:'.length)
   switch (level) {
     case 'default':
       return t('Default')

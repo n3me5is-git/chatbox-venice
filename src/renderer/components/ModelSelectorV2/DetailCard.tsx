@@ -290,6 +290,7 @@ export function DetailCard({
   upgradeLink,
   onClose,
   onUpgradeClick,
+  onShowVendorDetails,
   mobile,
 }: {
   model: DetailModel
@@ -297,6 +298,7 @@ export function DetailCard({
   upgradeLink?: string
   onClose?: () => void
   onUpgradeClick?: () => void
+  onShowVendorDetails?: () => void
   mobile?: boolean
 }) {
   const { t, i18n } = useTranslation()
@@ -311,7 +313,7 @@ export function DetailCard({
         'relative border border-solid text-chatbox-tint-primary',
         MODEL_SELECTOR_SURFACE_CLASS,
         mobile ? 'm-[4px] border-0 px-4 pb-4 pt-3 rounded-[12px]' : 'm-[4px] w-[320px] rounded-[12px] px-4 pb-4 pt-4',
-        model.type === 'image' && 'max-h-[80vh] overflow-y-auto'
+        !mobile && 'max-h-[80dvh] overflow-y-auto overscroll-contain'
       )}
       style={mobile ? undefined : CARD_SURFACE_STYLE}
     >
@@ -322,7 +324,7 @@ export function DetailCard({
         </Text>
       </Flex>
       {model.type==='image'&&<VeniceModelBadges metadata={model.vendorMetadata}/>}
-      {model.providerId === 'venice' && <VeniceModelInfo model={{ id: model.modelId, type: String(model.vendorMetadata?.veniceType || (model.type === 'chat' ? 'text' : model.type) || 'text'), model_spec: model.vendorMetadata }} />}
+      {model.providerId === 'venice' && <VeniceModelInfo onOpen={onShowVendorDetails} model={{ id: model.modelId, type: String(model.vendorMetadata?.veniceType || (model.type === 'chat' ? 'text' : model.type) || 'text'), model_spec: model.vendorMetadata }} />}
           {model.description && (
         <Text
           size={mobile ? 'md' : 'sm'}

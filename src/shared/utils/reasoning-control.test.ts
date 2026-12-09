@@ -1286,3 +1286,31 @@ describe('reasoning-control', () => {
     })
   })
 })
+describe('Venice reasoning metadata', () => {
+  const veniceModel = (capabilities: Record<string, unknown>) => ({
+    modelId: 'live-catalog-model',
+    vendorMetadata: { capabilities },
+  })
+
+  it('uses the reasoning toggle when the model exposes thinking but reports no distinct efforts', () => {
+    const model = veniceModel({ supportsReasoning: true, supportsReasoningEffort: false })
+    expect(getReasoningControlOptions('venice', model)).toEqual([
+      { level: 'default', label: 'default' }, { level: 'off', label: 'off' }, { level: 'high', label: 'on' },
+    ])
+    expect(getReasoningProviderOptions('venice', model, 'off')).toEqual({ openaiCompatible: { enable_thinking: false } })
+  })
+
+  it('preserves new effort names reported by the provider and drops stale settings', () => {
+    const model = veniceModel({ supportsReasoning: true, supportsReasoningEffort: true, reasoningEffortOptions: ['none', 'medium', 'ultra', 'ultra'] })
+    expect(getReasoningControlOptions('venice', model).map(option => option.level)).toEqual(['default', 'off', 'medium', 'venice:ultra'])
+    const selected = getReasoningProviderOptions('venice', model, 'venice:ultra')
+    expect(selected).toEqual({ openaiCompatible: { reasoningEffort: 'ultra' } })
+    expect(getReasoningControlLevel('venice', model, selected)).toBe('venice:ultra')
+    expect(getReasoningControlLevel('venice', model, { openaiCompatible: { reasoningEffort: 'high' } })).toBe('default')
+  })
+
+  it('does not synthesize intensity levels when Venice provides no level list', () => {
+    const model = veniceModel({ supportsReasoning: true, supportsReasoningEffort: true })
+    expect(getReasoningControlOptions('venice', model).map(option => option.label)).toEqual(['default', 'off', 'on'])
+  })
+})

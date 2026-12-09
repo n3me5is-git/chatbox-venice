@@ -88,7 +88,7 @@ export const TestId = {
   reasoning: {
     trigger: 'reasoning-control-trigger',
     menu: 'reasoning-control-menu',
-    level: (level: AutomationReasoningLevel) => `reasoning-level-${level}`,
+    level: (level: string) => `reasoning-level-${level}`,
   },
   layout: {
     titleBar: 'app-title-bar',

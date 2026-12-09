@@ -1,6 +1,7 @@
 import { pickPersistableProviderMetadata } from '../models/provider-part-metadata'
 import { isDeepSeekReasoningEffortModel, isDeepSeekReasoningModel } from '../models/utils/deepseek'
 import { usesBedrockConverseProtocol } from '../providers/api-style'
+import { veniceReasoningEfforts } from '../providers/definitions/models/venice/reasoning'
 import { subscriptionReasoningEfforts } from '../oauth/chatgpt-model-catalog'
 import type { MessageContentParts, ModelProvider, ProviderModelInfo, ProviderOptions } from '../types'
 import { ModelProviderEnum } from '../types'
@@ -13,7 +14,21 @@ import {
 
 // 'default' sends no reasoning-related parameters at all (the provider's server-side
 // default applies); 'off' force-sends the provider's explicit disable parameters.
-export type ReasoningControlLevel = 'default' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export type KnownReasoningControlLevel = 'default' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+type VeniceCatalogReasoningLevel = `venice:${string}`
+export type ReasoningControlLevel = KnownReasoningControlLevel | VeniceCatalogReasoningLevel
+
+export function isVeniceCatalogReasoningLevel(level: ReasoningControlLevel): level is VeniceCatalogReasoningLevel {
+  return level.startsWith('venice:')
+}
+
+function veniceControlLevel(effort: string): ReasoningControlLevel {
+  switch (effort) {
+    case 'none': return 'off'
+    case 'minimal': case 'low': case 'medium': case 'high': case 'xhigh': case 'max': return effort
+    default: return `venice:${effort}`
+  }
+}
 
 /**
  * Session-level storage for reasoning provider options. `providerOptionsByModel`
@@ -598,7 +613,11 @@ export function getReasoningControlCapabilities(
 
   if (provider === ModelProviderEnum.Venice) {
     const caps = model?.vendorMetadata?.capabilities as Record<string, unknown> | undefined
-    return { supported: caps?.supportsReasoningEffort === true || caps?.supportsReasoning === true || !!model?.capabilities?.includes('reasoning'), kind: caps?.supportsReasoningEffort === true ? 'venice-effort' : 'toggle' }
+    if (veniceReasoningEfforts(caps).length) return { supported: true, kind: 'venice-effort' }
+    const supported = typeof caps?.supportsReasoning === 'boolean'
+      ? caps.supportsReasoning
+      : model?.capabilities?.includes('reasoning') === true
+    return { supported, kind: 'toggle' }
   }
   if (provider === ModelProviderEnum.OpenAISubscription) return { supported: subscriptionReasoningEfforts(model).length > 0, kind: 'openai-effort' }
   const effectiveProvider = getEffectiveProvider(provider, model)
@@ -736,10 +755,12 @@ function deriveReasoningControlLevel(
     return effort && subscriptionReasoningEfforts(model).includes(effort) ? (effort === 'none' ? 'off' : effort) as ReasoningControlLevel : 'default'
   }
   if (provider === ModelProviderEnum.Venice) {
+    if (capabilities.kind === 'venice-effort') {
+      const effort = providerOptions?.openaiCompatible?.reasoningEffort
+      const caps = model?.vendorMetadata?.capabilities as Record<string, unknown> | undefined
+      return effort && veniceReasoningEfforts(caps).includes(effort) ? veniceControlLevel(effort) : 'default'
+    }
     if (providerOptions?.openaiCompatible?.enable_thinking === false) return 'off'
-    const effort = providerOptions?.openaiCompatible?.reasoningEffort
-    if (effort === 'none') return 'off'
-    if (['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort || '')) return effort as ReasoningControlLevel
     return providerOptions?.openaiCompatible?.enable_thinking === true ? 'high' : 'default'
   }
 
@@ -832,9 +853,11 @@ export function getReasoningControlOptions(
   if (provider === ModelProviderEnum.OpenAISubscription) return [{ level: 'default', label: 'default' }, ...subscriptionReasoningEfforts(model).map(value => ({ level: (value === 'none' ? 'off' : value) as ReasoningControlLevel, label: (value === 'none' ? 'off' : value) as ReasoningControlLevel }))]
   if (provider === ModelProviderEnum.Venice) {
     const caps = model?.vendorMetadata?.capabilities as Record<string, unknown> | undefined
-    if (caps?.supportsReasoningEffort === true) {
-      const values = Array.isArray(caps.reasoningEffortOptions) ? caps.reasoningEffortOptions : ['low', 'medium', 'high']
-      return [{ level: 'default', label: 'default' }, ...values.filter((v): v is string => typeof v === 'string' && ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(v)).map(value => ({ level: (value === 'none' ? 'off' : value) as ReasoningControlLevel, label: (value === 'none' ? 'off' : value) as ReasoningControlLevel }))]
+    if (capabilities.kind === 'venice-effort') {
+      return [{ level: 'default', label: 'default' }, ...veniceReasoningEfforts(caps).map(effort => {
+        const level = veniceControlLevel(effort)
+        return { level, label: level }
+      })]
     }
     return [{ level: 'default', label: 'default' }, { level: 'off', label: 'off' }, { level: 'high', label: 'on' }]
   }
@@ -874,9 +897,12 @@ export function getReasoningProviderOptions(
   }
   if (provider === ModelProviderEnum.Venice) {
     if (!getReasoningControlOptions(provider, model).some(option => option.level === level) || level === 'default') return stripReasoningProviderOptions(previous)
-    const effort = capabilities.kind === 'venice-effort'
-    return { ...stripReasoningProviderOptions(previous), openaiCompatible: effort ? { reasoningEffort: level === 'off' ? 'none' : level } : { enable_thinking: level !== 'off' } }
+    const value = isVeniceCatalogReasoningLevel(level) ? level.slice('venice:'.length) : level === 'off' ? 'none' : level
+    const reasoning = capabilities.kind === 'venice-effort' ? { reasoningEffort: value } : { enable_thinking: level !== 'off' }
+    return { ...stripReasoningProviderOptions(previous), openaiCompatible: reasoning }
   }
+
+  if (isVeniceCatalogReasoningLevel(level)) return previous
   if (level === 'minimal') level = 'low'
   if (level === 'max' || level === 'xhigh') level = 'high'
 
@@ -1077,7 +1103,7 @@ function isOpenRouterReasoningModel(model: ProviderModelInfo | null | undefined)
 
 export function getOpenAIReasoningEffort(
   modelId: string,
-  level: Exclude<ReasoningControlLevel, 'default'>
+  level: Exclude<KnownReasoningControlLevel, 'default'>
 ): NonNullable<ProviderOptions['openai']>['reasoningEffort'] {
   if (level === 'max') return 'xhigh'
   if (level === 'off') {

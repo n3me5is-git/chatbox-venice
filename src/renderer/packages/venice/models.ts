@@ -12,7 +12,7 @@ export function veniceCredentialRevision(host: string | undefined, key: string |
 export function useVeniceModels() {
   const config = useSettingsStore(s => s.providers?.venice)
   return useQuery({ queryKey: ['venice-models', config?.apiHost, veniceCredentialRevision(config?.apiHost, config?.apiKey), config?.venice?.privacyFilter], enabled: !!config?.apiKey && config?.venice?.enabled !== false,
-    staleTime: 5 * 60 * 1000, retry: false, queryFn: async () => {
+    staleTime: 5 * 60 * 1000, refetchInterval: 5 * 60 * 1000, retry: false, queryFn: async () => {
       const models = await fetchVeniceCatalogModels({ apiKey: config!.apiKey!, apiHost: config?.apiHost, venice: config?.venice }, await createModelDependencies())
       const state = settingsStore.getState(); const current = state.providers?.venice
       if (current && current.apiKey === config?.apiKey && current?.apiHost === config?.apiHost && current?.venice?.enabled !== false) {

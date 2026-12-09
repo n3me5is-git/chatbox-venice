@@ -1,5 +1,6 @@
 import { Button, Group, Stack } from '@mantine/core'
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import fixture from '../../test/fixtures/venice/catalog-2026-11-08.json'
 import type { MediaCatalogItem } from '../../src/shared/providers/definitions/models/venice/media'
 import { AdaptiveModal } from '../../src/renderer/components/common/AdaptiveModal'
@@ -9,6 +10,9 @@ import { MobileModelDrawer } from '../../src/renderer/routes/image-creator/-comp
 import { videoWorkflows } from '../../src/shared/providers/definitions/models/venice/media-capabilities'
 import { SidebarTools } from '../../src/renderer/components/layout/SidebarTools'
 import { ModelRow } from '../../src/renderer/components/ModelSelectorV2/ModelRow'
+import ModelSelectorV2 from '../../src/renderer/components/ModelSelectorV2'
+import { veniceCredentialRevision } from '../../src/renderer/packages/venice/models'
+import { settingsStore } from '../../src/renderer/stores/settingsStore'
 import { ReferenceModelControl } from '../../src/renderer/components/venice/ReferenceModelControl'
 import { useReferenceModelSelection } from '../../src/renderer/hooks/useReferenceModelSelection'
 import { acceptsImageReferences } from '../../src/shared/providers/definitions/models/venice/image-reference-model'
@@ -64,6 +68,35 @@ const service = {
   list: async () => [], subscribe: () => () => {}, cachedCatalog: async () => videos, catalog: async () => videos,
   start: async () => { throw Error('No generation is authorized by this UI test') }, isActive: () => false,
 }
+function ChatDetailsFixture() {
+  const query = useQueryClient()
+  const [previous, setPrevious] = useState<Pick<ReturnType<typeof settingsStore.getState>, 'providers' | 'hideChatboxProviders'>>()
+  const start = () => {
+    const state = settingsStore.getState()
+    setPrevious({ providers: state.providers, hideChatboxProviders: state.hideChatboxProviders })
+    const apiHost = location.origin + '/model-details-fixture', apiKey = 'SYNTHETIC-NOT-A-KEY'
+    const models = ['Selected chat fixture', 'Other chat fixture'].map((nickname, index) => ({
+      modelId: 'modal-fixture-' + index, type: 'chat' as const, nickname,
+      vendorMetadata: {
+        privacy: 'private', veniceType: 'text', capabilities: { supportsReasoning: true },
+        constraints: Object.fromEntries(Array.from({ length: 60 }, (_, row) => ['limit_' + row, row])),
+      },
+    }))
+    query.setQueryData(['venice-models', apiHost, veniceCredentialRevision(apiHost, apiKey), undefined], models)
+    state.setSettings({ providers: { ...state.providers, venice: { apiKey, apiHost, models } }, hideChatboxProviders: true })
+  }
+  const stop = () => {
+    if (previous) settingsStore.getState().setSettings(previous)
+    setPrevious(undefined)
+  }
+  if (!previous) return <Button m="sm" onClick={start}>Test chat model details</Button>
+  return <Group m="sm">
+    <ModelSelectorV2 selectedProviderId="venice" selectedModelId="modal-fixture-0" onSelect={() => { (window as any).__detailFixtureSelected = true }}>
+      <Button>Open chat model picker</Button>
+    </ModelSelectorV2>
+    <Button onClick={stop}>Close chat model fixture</Button>
+  </Group>
+}
 export function ModelPickerReviewSimulation() {
   const [imagesOpen, setImagesOpen] = useState(false), [studio, setStudio] = useState(false)
   const [selected, setSelected] = useState(images[0].modelId)
@@ -74,6 +107,7 @@ export function ModelPickerReviewSimulation() {
   const pick = (provider: string, model: string) => { setSelected(model); (window as any).__longImageSelection = model;(window as any).__nativeImageSelection={provider,model} }
   ;(window as any).__pickerFixture = { imageIds: images.map(row => row.modelId), videoIds: videos.map(row => row.id),workflows:Object.fromEntries(['text','image','references','edit'].map(workflow=>[workflow,videos.filter(model=>videoWorkflows(model).includes(workflow as any)).map(model=>model.id)])) }
   return <>
+    <ChatDetailsFixture />
     {[true,false].map(mobile=><div key={String(mobile)} data-chat-price-review data-row-kind={mobile?'mobile':'desktop'} style={{width:mobile?260:380,maxWidth:'calc(100vw - 16px)',margin:8}}><ModelRow detail={{providerId:'venice',providerName:'Venice',modelId:'text-price-review',name:'Long chat model name for pricing review · DeepSeek Private Reasoning Model With A Complete Name'}} providerModel={{modelId:'text-price-review',type:'chat',capabilities:['vision','reasoning','tool_use'],vendorMetadata:{privacy:'private',uncensored:true,pricing:{input:{usd:0.4},output:{usd:1.8}}}}} selected={false} favorited={false} mobile={mobile} onSelect={()=>{(window as any).__textModelSelected=true}} onFavorite={()=>{(window as any).__textModelFavorited=true}} onShowDetail={()=>{(window as any).__textModelDetails=true}}/></div>)}
     <div data-sidebar-tools-review style={{height:420,width:280,maxWidth:'calc(100vw - 16px)',margin:8,display:'flex',flexDirection:'column',border:'1px solid #aaa'}}>
       <SidebarTools key={toolsRevision}>{['Image creation tool','Media library tool','Collaboration tool','Agents tool','Venice Studio tool','Copilots tool'].map(label=><Button key={label} variant="subtle" mih={36}>{label}</Button>)}</SidebarTools>
