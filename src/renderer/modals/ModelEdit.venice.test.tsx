@@ -30,3 +30,21 @@ it('keeps Venice dropdown selections through a modal rerender and saves/reopens 
   act(() => { void NiceModal.show(ModelEdit, { providerId: 'venice', model: result }) })
   await waitFor(() => expect((screen.getByLabelText('Search engine', { selector: 'input' }) as HTMLInputElement).value).toBe('Exa'))
 })
+
+it.each(['venice', 'custom-local'])('saves and restores manual thinking levels for %s', async (providerId) => {
+  render(<MantineProvider><NiceModal.Provider /></MantineProvider>)
+  const model = { modelId: 'beta-reasoner', type: 'chat' as const }
+  let saved: Promise<unknown>
+  act(() => { saved = NiceModal.show(ModelEdit, { providerId, model }) })
+  const input = await screen.findByLabelText('Supported thinking levels', { selector: 'input' })
+  fireEvent.change(input, { target: { value: 'deliberate' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const result = ProviderModelInfoSchema.parse(await saved!)
+  expect(result.reasoningEffortOverride).toEqual(['deliberate'])
+
+  act(() => { saved = NiceModal.show(ModelEdit, { providerId, model: result }) })
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore default thinking levels' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(ProviderModelInfoSchema.parse(await saved!).reasoningEffortOverride).toBeUndefined()
+})

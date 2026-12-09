@@ -1,6 +1,10 @@
 import { getProviderDefinition } from '../../../shared/providers'
+import { mergeCompatibleModelMetadata } from '@shared/models/utils/compatible-reasoning'
+import { supportsCompatibleReasoningLevels } from '@shared/utils/reasoning-control'
+import { apiStyleFromProviderType } from '@shared/providers/api-style'
 import type {
   ModelProvider,
+  ModelProviderType,
   ProviderBaseInfo,
   ProviderModelInfo,
   ProviderSettings,
@@ -25,6 +29,7 @@ export default abstract class BaseConfig implements ModelSettingUtil {
   ): Promise<string>
 
   protected abstract listProviderModels(settings: ProviderSettings): Promise<ProviderModelInfo[]>
+  protected customProviderType?: ModelProviderType
 
   private async listRemoteProviderModels(): Promise<ProviderModelInfo[]> {
     return await remote
@@ -70,8 +75,17 @@ export default abstract class BaseConfig implements ModelSettingUtil {
       }
     }
 
-    const remoteOptionGroups = [...safeRemoteModels, ...safeProviderModels]
-    const mergedModels = this.mergeOptionGroups(localOptionGroups, remoteOptionGroups)
+    const importCompatibleMetadata = this.provider !== 'venice' && supportsCompatibleReasoningLevels(this.provider, {
+      modelId: '', apiStyle: apiStyleFromProviderType(this.customProviderType),
+    })
+    const providerById = new Map((importCompatibleMetadata && Array.isArray(providerApiModels) ? providerApiModels : []).map(model => [model.modelId, model]))
+    const refreshedLocalModels = localOptionGroups.map(model => {
+      const current = providerById.get(model.modelId)
+      return current ? mergeCompatibleModelMetadata(model, current) : model
+    })
+    const remoteOptionGroups = importCompatibleMetadata
+      ? [...safeProviderModels, ...safeRemoteModels] : [...safeRemoteModels, ...safeProviderModels]
+    const mergedModels = this.mergeOptionGroups(refreshedLocalModels, remoteOptionGroups)
 
     // 使用 models.dev registry 丰富模型元数据（同步，无网络调用）
     const enrichedModels = enrichModelsFromRegistry(mergedModels, this.provider)

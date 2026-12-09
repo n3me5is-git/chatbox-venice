@@ -5,7 +5,7 @@ import {
   getReasoningControlCapabilities,
   getReasoningControlLevel,
   getReasoningControlOptions,
-  isVeniceCatalogReasoningLevel,
+  isNamedCatalogReasoningLevel,
   type KnownReasoningControlLevel,
   type ReasoningControlDisabledReason,
   type ReasoningControlLevel,
@@ -91,7 +91,7 @@ export default function ReasoningControlButton({
                 'flex items-center gap-1 px-2 py-1 rounded-lg ' +
                 'hover:bg-[var(--chatbox-background-tertiary)] transition-colors'
               }
-              style={{ color: isVeniceCatalogReasoningLevel(level) ? LEVEL_COLORS.medium : LEVEL_COLORS[level] }}
+              style={{ color: isNamedCatalogReasoningLevel(level) ? LEVEL_COLORS.medium : LEVEL_COLORS[level] }}
               aria-label={t('Thinking: {{level}}', { level: levelLabel })}
             >
               {/* Icon-only collapsed state: the level text lives in the menu items,
@@ -165,7 +165,7 @@ function ReasoningLevelStatusIcon({
     )
   }
 
-  const activeDotCount = isVeniceCatalogReasoningLevel(level) ? 2 : REASONING_LEVEL_DOT_COUNTS[level]
+  const activeDotCount = isNamedCatalogReasoningLevel(level) ? 2 : REASONING_LEVEL_DOT_COUNTS[level]
   const dotSize = Math.max(2, Math.round(size * 0.2))
 
   return (
@@ -218,7 +218,7 @@ function getOptionLabel(option: ReasoningControlOption, t: (key: string) => stri
 }
 
 function getLevelLabel(level: ReasoningControlLevel, t: (key: string) => string): string {
-  if (isVeniceCatalogReasoningLevel(level)) return level.slice('venice:'.length)
+  if (isNamedCatalogReasoningLevel(level)) return level.slice(level.indexOf(':') + 1)
   switch (level) {
     case 'default':
       return t('Default')

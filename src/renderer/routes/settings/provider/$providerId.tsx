@@ -16,6 +16,9 @@ import { TestId } from '@shared/automation/testids'
 import { SystemProviders } from '@shared/defaults'
 import { type OAuthProviderInfo, toOAuthProviderId, toOAuthSettingsProviderId } from '@shared/oauth'
 import { getProviderDefinition } from '@shared/providers'
+import { apiStyleFromProviderType } from '@shared/providers/api-style'
+import { mergeCompatibleModelMetadata } from '@shared/models/utils/compatible-reasoning'
+import { supportsCompatibleReasoningLevels } from '@shared/utils/reasoning-control'
 import {
   ModelProviderEnum,
   ModelProviderType,
@@ -394,6 +397,20 @@ function ProviderSettings({ providerId }: { providerId: string }) {
       const modelList = await modelConfig.getMergeOptionGroups(catalogSettings, androidHttp === 'local')
 
       if (modelList.length) {
+        if (baseInfo.id !== 'venice' && supportsCompatibleReasoningLevels(baseInfo.id, {
+          modelId: '', apiStyle: apiStyleFromProviderType(baseInfo.type),
+        })) {
+          const fetchedById = new Map(modelList.map(model => [model.modelId, model]))
+          setProviderSettings((current) => {
+            if (current?.apiHost !== providerSettings?.apiHost || current?.apiKey !== providerSettings?.apiKey ||
+                current?.apiPath !== providerSettings?.apiPath || !current?.models) return {}
+            const models = current.models.map(model => {
+              const fetched = fetchedById.get(model.modelId)
+              return fetched ? mergeCompatibleModelMetadata(model, fetched) : model
+            })
+            return models.some((model, index) => model !== current.models?.[index]) ? { models } : {}
+          })
+        }
         setFetchedModels(modelList)
       } else {
         addToast(t('Failed to fetch models'))

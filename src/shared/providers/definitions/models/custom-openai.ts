@@ -3,6 +3,7 @@ import { extractReasoningMiddleware, wrapLanguageModel } from 'ai'
 import AbstractAISDKModel from '../../../models/abstract-ai-sdk'
 import { fetchRemoteModels, getOpenAICompatibleProviderOptionsKey } from '../../../models/openai-compatible'
 import type { CallChatCompletionOptions } from '../../../models/types'
+import { compatibleReasoningEfforts, selectedCompatibleReasoningEffort } from '../../../models/utils/compatible-reasoning'
 import { createFetchWithProxy } from '../../../models/utils/fetch-proxy'
 import { createOpenAIChatCompletionSseFetch } from '../../../models/utils/openai-chat-sse-termination'
 import type { ProviderModelInfo } from '../../../types'
@@ -42,10 +43,12 @@ export default class CustomOpenAI extends AbstractAISDKModel {
   }
 
   protected getCallSettings(options: CallChatCompletionOptions) {
-    const openAICompatibleOptions = pickOpenAICompatibleReasoningOptions(
-      this.options.model.modelId,
-      options.providerOptions
-    )
+    const model = this.options.model
+    const efforts = compatibleReasoningEfforts(model)
+    const effort = efforts && selectedCompatibleReasoningEffort(efforts, options.providerOptions)
+    const openAICompatibleOptions = efforts
+      ? effort ? { reasoningEffort: effort } : undefined
+      : pickOpenAICompatibleReasoningOptions(model.modelId, options.providerOptions)
     return {
       temperature: this.options.temperature,
       topP: this.options.topP,
@@ -101,6 +104,7 @@ export default class CustomOpenAI extends AbstractAISDKModel {
         apiHost: this.options.apiHost,
         apiKey: this.options.apiKey,
         useProxy: this.options.useProxy,
+        compatibleCatalog: true,
       },
       this.dependencies
     )

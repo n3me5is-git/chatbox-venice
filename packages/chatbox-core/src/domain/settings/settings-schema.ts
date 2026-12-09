@@ -106,6 +106,7 @@ export const ProviderModelInfoSchema = z.object({
   veniceProfile: VeniceProfileSchema.optional().catch(undefined),
   nativeWebSearch: z.boolean().optional().catch(undefined),
   vendorMetadata: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  reasoningEffortOverride: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/i)).max(32).optional().catch(undefined),
   // The provider id this model was resolved under (e.g. 'chatbox-ai', 'qwen').
   // Stamped at model-resolution time (getModel); not part of persisted model lists.
   // Used to evaluate reasoning-control support with the same provider+model-id logic as the UI.
