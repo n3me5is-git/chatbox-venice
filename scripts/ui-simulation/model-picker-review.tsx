@@ -20,6 +20,9 @@ import { ImageComposerModelPicker } from '../../src/renderer/routes/image-creato
 import { ImageReferenceNotice } from '../../src/renderer/routes/image-creator/-components/ImageReferenceNotice'
 import { resolveReferenceSelection } from '../../src/renderer/routes/image-creator/-components/reference-selection'
 import { NegativePromptField } from '../../src/renderer/components/venice/NegativePromptField'
+import ReasoningControlButton from '../../src/renderer/components/InputBox/ReasoningControlButton'
+import { getReasoningProviderOptions } from '../../src/shared/utils/reasoning-control'
+import type { ProviderModelInfo, ProviderOptions } from '../../src/shared/types'
 const referenceRows=[{modelId:'reference-choice',displayName:'Private source model',vendorMetadata:{veniceType:'image',privacy:'private',pricing:{generation:{usd:0.02}}},capabilities:{aspectRatio:null,inputReferences:null}},{modelId:'reference-choice-edit',displayName:'Anonymized reference editor',vendorMetadata:{veniceType:'inpaint',privacy:'anonymized',constraints:{maxInputImages:3},pricing:{inpaint:{usd:0.04}}},capabilities:{aspectRatio:null,inputReferences:{min:1,max:3}}}]
 const unifiedReferences = [{ providerId: 'venice', label: 'Venice', models: [
   referenceRows[0],
@@ -83,6 +86,16 @@ const service = {
   list: async () => [], subscribe: () => () => {}, cachedCatalog: async () => videos, catalog: async () => videos,
   start: async () => { throw Error('No generation is authorized by this UI test') }, isActive: () => false,
 }
+const localModel: ProviderModelInfo = { modelId: 'local-reasoner', type: 'chat', apiStyle: 'openai', capabilities: ['reasoning'] }
+
+function LocalReasoningFixture() {
+  const [options, setOptions] = useState<ProviderOptions>()
+  return <Group data-local-reasoning-fixture>
+    <ReasoningControlButton provider="local-fixture" model={localModel} providerOptions={options} iconSize={22}
+      onChange={level => setOptions(previous => getReasoningProviderOptions('local-fixture', localModel, level, previous))} />
+  </Group>
+}
+
 function ChatDetailsFixture() {
   const query = useQueryClient()
   const [previous, setPrevious] = useState<Pick<ReturnType<typeof settingsStore.getState>, 'providers' | 'hideChatboxProviders'>>()
@@ -106,6 +119,7 @@ function ChatDetailsFixture() {
   }
   if (!previous) return <Button m="sm" onClick={start}>Test chat model details</Button>
   return <Group m="sm">
+    <LocalReasoningFixture />
     <ModelSelectorV2 selectedProviderId="venice" selectedModelId="modal-fixture-0" onSelect={() => { (window as any).__detailFixtureSelected = true }}>
       <Button>Open chat model picker</Button>
     </ModelSelectorV2>

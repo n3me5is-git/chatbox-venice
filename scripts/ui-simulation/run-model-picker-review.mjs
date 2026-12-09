@@ -221,6 +221,10 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   }
   await viewport(412, 915, true)
   await click(byText('Test chat model details'))
+  const localThinking = (label) => `document.querySelector('[data-local-reasoning-fixture] button[aria-label="Thinking: ${label}"]')`
+  await click(localThinking('Default'))
+  await click(byText('On'))
+  await wait(() => evaluate(`!!(${localThinking('On')})`), 'Thinking could not be enabled for the local provider with touch')
   await click(byText('Open chat model picker'))
   const chatDetail = modelSheet
   const otherDetailButton = `[...document.querySelectorAll('[role="option"], [data-testid="model-option"]')].find(e=>e.textContent.includes('Other chat fixture'))?.querySelector('button[aria-label="Model details"]')`
@@ -238,6 +242,9 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   await evaluate('window.__simulationBack()')
   await wait(() => evaluate(`!(${chatDetail})`), 'Selected model details did not close')
   await viewport(1440, 900, false)
+  await click(localThinking('On'))
+  await click(byText('Off'))
+  await wait(() => evaluate(`!!(${localThinking('Off')})`), 'Thinking could not be disabled for the local provider with a mouse')
   await click(byText('Open chat model picker'))
   const otherRow = `[...document.querySelectorAll('[data-testid="model-option"]')].find(e=>e.offsetHeight&&e.textContent.includes('Other chat fixture'))`
   const hover = await wait(() => evaluate(`(()=>{const e=${otherRow};if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`), 'The other model did not appear in the desktop picker')
@@ -253,6 +260,7 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   await scrollDetailsWithMouse(await evaluate('window.__pickerFixture.imageIds[0]'))
   await viewport(412, 915, true)
   report.chatModelDetailScroll = ['selected touch', 'other touch', 'other mouse']
+  report.localModelThinkingSelector = ['touch', 'mouse']
   report.studioModelDetailScroll = ['touch']
   report.imageModelDetailScroll = ['touch', 'mouse']
   report.unifiedImageSelector = ['1440x1100 mouse', '360x800 touch']

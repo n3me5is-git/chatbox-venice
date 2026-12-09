@@ -120,9 +120,20 @@ export function enrichModelFromRegistry<T extends { modelId: string; [key: strin
   const meta = findModelInRegistry(model.modelId, providerRegistry)
   if (!meta) return model
 
+  return applyRegistryModelMetadata(model, meta)
+}
+
+export function applyRegistryModelMetadata<T extends { modelId: string; [key: string]: unknown }>(
+  model: T,
+  meta: ModelMetadata
+): T {
+  const configuredReasoning = Array.isArray(model.capabilities) && model.capabilities.includes('reasoning')
+  const capabilities = meta.capabilities.length === 0 ? model.capabilities
+    : configuredReasoning && !meta.capabilities.includes('reasoning') ? [...meta.capabilities, 'reasoning']
+    : meta.capabilities
   return {
     ...model,
-    capabilities: meta.capabilities.length > 0 ? meta.capabilities : model.capabilities,
+    capabilities,
     contextWindow: meta.contextWindow > 0 ? meta.contextWindow : model.contextWindow,
     maxOutput: meta.maxOutput > 0 ? meta.maxOutput : model.maxOutput,
     nickname: model.nickname || meta.name,

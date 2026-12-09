@@ -15,7 +15,7 @@ export function VeniceBalance() {
     refetchOnWindowFocus: true, refetchInterval: 120000,
     queryFn: async () => { const response = await (await createModelDependencies()).request.apiRequest({ url: mediaOrigin(config?.apiHost) + '/api_keys/rate_limits', method: 'GET', headers: { Authorization: `Bearer ${config!.apiKey}` }, retry: 0, useProxy: false }); if (!response.ok) throw new Error(ft("Balance unavailable for this key") + ` (HTTP ${response.status})`); return parseVeniceBalance(await response.json()) } })
   if (!config?.apiKey || config.venice?.enabled === false) return null
-  const number = (value: number) => value.toLocaleString(i18n.resolvedLanguage || i18n.language || 'en', { maximumFractionDigits: 6 })
+  const number = (value: number) => value.toLocaleString(i18n.resolvedLanguage || i18n.language || 'en', { maximumFractionDigits: 2 })
   const amounts = query.data
   return (
     <Group gap={6} wrap="wrap" aria-label={ft('Venice balance')} title={query.error instanceof Error ? query.error.message : undefined}>
