@@ -100,6 +100,7 @@ export interface ReasoningControlCapabilities {
     | 'anthropic-adaptive-effort'
     | 'anthropic-effort'
     | 'budget'
+    | 'compatible-reasoning'
     | 'deepseek-effort'
     | 'level'
     | 'openai-effort'
@@ -159,7 +160,8 @@ const QWEN_THINKING_BUDGET_BY_LEVEL: Record<ReasoningEffortLevel, number> = {
 }
 
 const GPT_VERSION_PATTERN = /(?:^|\/)gpt-(\d+)(?=[.-]|$)/i
-const GPT_EFFORT_MODELS = [/(?:^|\/)gpt-oss(?:[.-]|$)/i, /(?:^|\/)o[1-9](?:[.-]|$)/i]
+const GPT_OSS_MODEL = /(?:^|\/)gpt-oss(?:[.:-]|$)/i
+const GPT_EFFORT_MODELS = [GPT_OSS_MODEL, /(?:^|\/)o[1-9](?:[.-]|$)/i]
 // o-series models do not accept minimal/none to disable thinking.
 const OPENAI_NO_DISABLE_MODELS = [/(?:^|\/)o[1-9](?:[.-]|$)/i]
 // Chat-tuned GPT variants are excluded from the generation-based effort fallback.
@@ -393,8 +395,21 @@ function isOpenAICompatibleApiStyle(provider: ModelProvider | undefined, model: 
   // endpoints; treat a missing/`openai` API style as OpenAI-compatible so model-id
   // based detection (e.g. DeepSeek) works the same way for all three.
   return (
-    (provider === ModelProviderEnum.ChatboxAI || isOpenCodeGatewayProvider(provider) || isCustomProviderId(provider)) &&
+    (provider === ModelProviderEnum.ChatboxAI || isOpenCodeGatewayProvider(provider) || isCustomProviderId(provider) ||
+      provider === ModelProviderEnum.Custom) &&
     (!model.apiStyle || model.apiStyle === 'openai')
+  )
+}
+
+function hasConfiguredCompatibleReasoning(provider: ModelProvider, model: ProviderModelInfo): boolean {
+  if (model.type && model.type !== 'chat') return false
+  if (model.apiStyle && model.apiStyle !== 'openai') return false
+  if (matchesAny(model.modelId, OPENAI_NO_EFFORT_PARAM_MODELS)) return false
+  return model.capabilities?.includes('reasoning') === true && (
+    provider === ModelProviderEnum.Ollama ||
+    provider === ModelProviderEnum.LMStudio ||
+    provider === ModelProviderEnum.Custom ||
+    isCustomProviderId(provider)
   )
 }
 
@@ -622,8 +637,9 @@ export function getReasoningControlCapabilities(
   if (provider === ModelProviderEnum.OpenAISubscription) return { supported: subscriptionReasoningEfforts(model).length > 0, kind: 'openai-effort' }
   const effectiveProvider = getEffectiveProvider(provider, model)
   const isChatboxDeepSeek = isChatboxAIDeepSeekWithOfficialApiStyle(provider, model)
+  const configuredCompatibleReasoning = hasConfiguredCompatibleReasoning(provider, model)
   const disabledReason = getApiStyleDisabledReason(provider, effectiveProvider, model)
-  if (disabledReason) {
+  if (disabledReason && !configuredCompatibleReasoning) {
     return { supported: false, kind: 'toggle', disabledReason }
   }
 
@@ -653,6 +669,9 @@ export function getReasoningControlCapabilities(
   if (model && isOpenAICompatibleApiStyle(provider, model) && isDeepSeekThinkingModel(model)) {
     return { supported: true, kind: isDeepSeekReasoningEffortModel(modelId) ? 'deepseek-effort' : 'toggle' }
   }
+  if (configuredCompatibleReasoning && GPT_OSS_MODEL.test(modelId)) {
+    return { supported: true, kind: 'compatible-reasoning' }
+  }
   if (isOpenAIStyleEffectiveProvider(effectiveProvider) && isGptEffortModel(modelId)) {
     return { supported: true, kind: 'openai-effort' }
   }
@@ -669,6 +688,7 @@ export function getReasoningControlCapabilities(
     return { supported: true, kind: 'openrouter-reasoning' }
   }
 
+  if (configuredCompatibleReasoning) return { supported: true, kind: 'compatible-reasoning' }
   return DEFAULT_CAPABILITIES
 }
 
@@ -762,6 +782,11 @@ function deriveReasoningControlLevel(
     }
     if (providerOptions?.openaiCompatible?.enable_thinking === false) return 'off'
     return providerOptions?.openaiCompatible?.enable_thinking === true ? 'high' : 'default'
+  }
+  if (capabilities.kind === 'compatible-reasoning') {
+    const effort = providerOptions?.openaiCompatible?.reasoningEffort
+    const level = effort === 'none' ? 'off' : effort
+    return getReasoningControlOptions(provider, model).find(option => option.level === level)?.level ?? 'default'
   }
 
   const effectiveProvider = getEffectiveProvider(provider, model)
@@ -861,6 +886,17 @@ export function getReasoningControlOptions(
     }
     return [{ level: 'default', label: 'default' }, { level: 'off', label: 'off' }, { level: 'high', label: 'on' }]
   }
+  if (capabilities.kind === 'compatible-reasoning') {
+    // GPT-OSS supports graded effort and cannot turn thinking off. A reasoning
+    // flag by itself does not advertise distinct levels for other models.
+    return GPT_OSS_MODEL.test(model?.modelId || '')
+      ? [{ level: 'default', label: 'default' }, { level: 'low', label: 'low' }, { level: 'medium', label: 'medium' }, { level: 'high', label: 'high' }]
+      : [
+          { level: 'default', label: 'default' },
+          ...(supportsOpenAIThinkingDisable(model?.modelId || '') ? [{ level: 'off', label: 'off' } as const] : []),
+          { level: 'high', label: 'on' },
+        ]
+  }
 
   const offOption: ReasoningControlOption[] = supportsExplicitDisable(
     capabilities.kind,
@@ -900,6 +936,11 @@ export function getReasoningProviderOptions(
     const value = isVeniceCatalogReasoningLevel(level) ? level.slice('venice:'.length) : level === 'off' ? 'none' : level
     const reasoning = capabilities.kind === 'venice-effort' ? { reasoningEffort: value } : { enable_thinking: level !== 'off' }
     return { ...stripReasoningProviderOptions(previous), openaiCompatible: reasoning }
+  }
+  if (capabilities.kind === 'compatible-reasoning') {
+    const existing = stripReasoningProviderOptions(previous)
+    if (level === 'default' || !getReasoningControlOptions(provider, model).some(option => option.level === level)) return existing
+    return { ...existing, openaiCompatible: { reasoningEffort: level === 'off' ? 'none' : level } }
   }
 
   if (isVeniceCatalogReasoningLevel(level)) return previous

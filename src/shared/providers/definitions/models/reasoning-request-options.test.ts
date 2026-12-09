@@ -3,13 +3,14 @@ import type { CallChatCompletionOptions } from '@shared/models/types'
 import { convertToModelMessages } from '@shared/services/model-message-converter'
 import { type Message, ModelProviderEnum, type ProviderModelInfo } from '@shared/types'
 import type { ModelDependencies } from '@shared/types/adapters'
-import { resolveReasoningReplayPolicy } from '@shared/utils/reasoning-control'
+import { getReasoningProviderOptions, resolveReasoningReplayPolicy } from '@shared/utils/reasoning-control'
 import type { SentryScope } from '@shared/utils/sentry_adapter'
 import { generateText } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
 import Claude from './claude'
 import CustomOpenAI from './custom-openai'
 import DeepSeek from './deepseek'
+import LMStudio from './lmstudio'
 import Ollama from './ollama'
 import OpenAI from './openai'
 import OpenRouter from './openrouter'
@@ -143,6 +144,35 @@ function createRecordingOllama() {
 }
 
 describe('reasoning request options', () => {
+  it.each([ModelProviderEnum.Ollama, ModelProviderEnum.LMStudio, 'local-provider'])(
+    'sends the selected effort to the local HTTP endpoint for %s',
+    async (providerId) => {
+      const dependencies = createDependencies()
+      const bodies: Record<string, unknown>[] = []
+      vi.mocked(dependencies.request.apiRequest).mockImplementation(async (request) => {
+        bodies.push(JSON.parse(String(request.body)))
+        return new Response(JSON.stringify({
+          id: 'local-completion', object: 'chat.completion', created: 1, model: 'local-reasoner',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'Done' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+        }), { headers: { 'content-type': 'application/json' } })
+      })
+      const model: ProviderModelInfo = { ...reasoningModel('local-reasoner'), apiStyle: 'openai', providerId }
+      const server = providerId === ModelProviderEnum.Ollama
+        ? new Ollama({ model, ollamaHost: 'http://127.0.0.1:11434', stream: false }, dependencies)
+        : providerId === ModelProviderEnum.LMStudio
+          ? new LMStudio({ model, apiHost: 'http://127.0.0.1:1234', stream: false }, dependencies)
+          : new CustomOpenAI({ model, apiHost: 'http://127.0.0.1:1234', apiPath: '/v1/chat/completions', apiKey: '', stream: false }, dependencies)
+      for (const level of ['default', 'high', 'off'] as const) {
+        await server.chat([{ role: 'user', content: 'Reply with Done' }], {
+          providerOptions: getReasoningProviderOptions(providerId, model, level),
+        })
+      }
+      expect(bodies.map(body => body.reasoning_effort)).toEqual([undefined, 'high', 'none'])
+      expect(bodies.some(body => 'venice_parameters' in body)).toBe(false)
+    }
+  )
+
   it('replays assistant reasoning alongside tool calls using the Ollama wire field', async () => {
     const { model, requests } = createRecordingOllama()
     const result = await model.exposeChatModel().doGenerate({

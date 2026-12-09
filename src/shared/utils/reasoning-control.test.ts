@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { applyRegistryModelMetadata } from '../model-registry/enrich'
 import { isDeepSeekReasoningModel } from '../models/utils/deepseek'
 import { ModelProviderEnum, type ProviderModelInfo } from '../types'
 import {
@@ -24,6 +25,42 @@ import {
 const model = (modelId: string, apiStyle?: ProviderModelInfo['apiStyle']): ProviderModelInfo => ({
   modelId,
   apiStyle,
+})
+
+describe('OpenAI-compatible models configured for thinking', () => {
+  const configured: ProviderModelInfo = { modelId: 'local-reasoner', apiStyle: 'openai', capabilities: ['reasoning'] }
+
+  it.each([ModelProviderEnum.Ollama, ModelProviderEnum.LMStudio, ModelProviderEnum.Custom, 'my-lan-provider'])(
+    'restores the selector and round-trips the thinking switch for %s',
+    (provider) => {
+      expect(getReasoningControlOptions(provider, configured)).toEqual([
+        { level: 'default', label: 'default' }, { level: 'off', label: 'off' }, { level: 'high', label: 'on' },
+      ])
+      for (const [level, effort] of [['off', 'none'], ['high', 'high']] as const) {
+        const options = getReasoningProviderOptions(provider, configured, level)
+        expect(options?.openaiCompatible?.reasoningEffort).toBe(effort)
+        expect(getReasoningControlLevel(provider, configured, options)).toBe(level)
+        expect(getReasoningProviderOptions(provider, configured, 'default', options)).toBeUndefined()
+      }
+      expect(getReasoningControlOptions(provider, { ...configured, capabilities: [] })).toEqual([])
+    }
+  )
+
+  it('respects the configured flag after registry enrichment in the picker and request routing', () => {
+    const meta = { modelId: configured.modelId, type: 'chat' as const, capabilities: ['tool_use' as const], contextWindow: 2048, maxOutput: 512 }
+    const enriched = applyRegistryModelMetadata(configured, meta)
+    expect(enriched.capabilities).toEqual(['tool_use', 'reasoning'])
+    expect(getReasoningControlCapabilities(ModelProviderEnum.Ollama, enriched).supported).toBe(true)
+    expect(getReasoningControlCapabilities('my-lan-provider', { ...configured, apiStyle: 'anthropic' }).supported).toBe(false)
+  })
+
+  it('offers graded effort for Ollama GPT-OSS without a false off option', () => {
+    const gptOss = { ...configured, modelId: 'gpt-oss:20b' }
+    expect(getReasoningControlOptions(ModelProviderEnum.Ollama, gptOss).map(option => option.level))
+      .toEqual(['default', 'low', 'medium', 'high'])
+    expect(getReasoningProviderOptions(ModelProviderEnum.Ollama, gptOss, 'medium')?.openaiCompatible?.reasoningEffort).toBe('medium')
+    expect(getReasoningProviderOptions(ModelProviderEnum.Ollama, gptOss, 'off')).toBeUndefined()
+  })
 })
 
 describe('reasoning-control', () => {

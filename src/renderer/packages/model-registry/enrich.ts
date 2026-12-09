@@ -1,4 +1,4 @@
-import { findModelInRegistry } from '@shared/model-registry/enrich'
+import { applyRegistryModelMetadata, findModelInRegistry } from '@shared/model-registry/enrich'
 import type { ModelMetadata } from '@shared/model-registry/types'
 import type { ProviderModelInfo } from '@shared/types'
 import { getRegistrySync } from './fetch'
@@ -8,8 +8,8 @@ import { getRegistrySync } from './fetch'
  * Replaces the backend API call to getProviderModelsInfo.
  *
  * Enrichment strategy:
- * - capabilities, contextWindow, maxOutput: registry data OVERWRITES existing values
- *   (these are factual data, registry is more authoritative and up-to-date)
+ * - capability metadata is refreshed while preserving explicitly enabled reasoning
+ * - contextWindow, maxOutput: registry data overrides existing values
  * - nickname: only filled when missing (user may have customized it)
  * - type: only filled when missing (embedding/rerank may be set by provider definition)
  * - labels: only filled when missing
@@ -24,16 +24,7 @@ export function enrichModelsFromRegistry(models: ProviderModelInfo[], chatboxPro
 
   return models.map((model) => {
     const meta = findModelInRegistry(model.modelId, providerRegistry)
-    if (!meta) return model
-
-    return {
-      ...model,
-      capabilities: meta.capabilities.length > 0 ? meta.capabilities : model.capabilities,
-      contextWindow: meta.contextWindow > 0 ? meta.contextWindow : model.contextWindow,
-      maxOutput: meta.maxOutput > 0 ? meta.maxOutput : model.maxOutput,
-      nickname: model.nickname || meta.name,
-      type: model.type || meta.type,
-    }
+    return meta ? applyRegistryModelMetadata(model, meta) : model
   })
 }
 
