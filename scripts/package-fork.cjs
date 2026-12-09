@@ -4,6 +4,7 @@ const { execFileSync } = require('node:child_process')
 const { build, Platform, Arch } = require('electron-builder')
 const { DebugLogger } = require('builder-util')
 const { getConfig, validateConfiguration } = require('app-builder-lib/out/util/config/config')
+const { version } = require('../release/version.json')
 const root = path.resolve(__dirname, '..')
 const appDir = path.join(root, 'release', 'fork-app')
 const sourceApp = path.join(root, 'release', 'app')
@@ -12,6 +13,7 @@ const isWindows = process.platform === 'win32'
 async function main() {
   fs.mkdirSync(appDir, { recursive: true })
   const app = JSON.parse(fs.readFileSync(path.join(sourceApp, 'package.json'), 'utf8'))
+  app.version = version
   app.name = 'chatbox-venice'
   app.productName = 'Chatbox Venice'
   app.packageManager = 'npm@' + execFileSync(isWindows ? 'npm.cmd' : 'npm', ['--version'], { encoding: 'utf8', shell: isWindows }).trim()

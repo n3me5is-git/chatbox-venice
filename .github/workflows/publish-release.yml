@@ -48,7 +48,12 @@ jobs:
               throw new Error('Required checks have not succeeded')
             }
             core.setOutput('sha', run.head_sha)
-            const { data: versionFile } = await github.rest.repos.getContent({ ...repo, path: 'release/app/package.json', ref: run.head_sha })
+            const getSourceFile = path => github.rest.repos.getContent({ ...repo, path, ref: run.head_sha })
+            // Builds predating the dedicated release version retain their original manifest version.
+            const { data: versionFile } = await getSourceFile('release/version.json').catch(error => {
+              if (error.status !== 404) throw error
+              return getSourceFile('release/app/package.json')
+            })
             const version = JSON.parse(Buffer.from(versionFile.content, 'base64').toString()).version
             if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version')
             let publish = true
