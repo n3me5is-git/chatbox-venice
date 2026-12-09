@@ -21,6 +21,7 @@ import { ImageReferenceNotice } from '../../src/renderer/routes/image-creator/-c
 import { resolveReferenceSelection } from '../../src/renderer/routes/image-creator/-components/reference-selection'
 import { NegativePromptField } from '../../src/renderer/components/venice/NegativePromptField'
 import ReasoningControlButton from '../../src/renderer/components/InputBox/ReasoningControlButton'
+import { AppProviders } from '../../src/renderer/components/AppProviders'
 import { getReasoningProviderOptions } from '../../src/shared/utils/reasoning-control'
 import type { ProviderModelInfo, ProviderOptions } from '../../src/shared/types'
 const referenceRows=[{modelId:'reference-choice',displayName:'Private source model',vendorMetadata:{veniceType:'image',privacy:'private',pricing:{generation:{usd:0.02}}},capabilities:{aspectRatio:null,inputReferences:null}},{modelId:'reference-choice-edit',displayName:'Anonymized reference editor',vendorMetadata:{veniceType:'inpaint',privacy:'anonymized',constraints:{maxInputImages:3},pricing:{inpaint:{usd:0.04}}},capabilities:{aspectRatio:null,inputReferences:{min:1,max:3}}}]
@@ -119,7 +120,7 @@ function ChatDetailsFixture() {
   }
   if (!previous) return <Button m="sm" onClick={start}>Test chat model details</Button>
   return <Group m="sm">
-    <LocalReasoningFixture />
+    <AppProviders><LocalReasoningFixture /></AppProviders>
     <ModelSelectorV2 selectedProviderId="venice" selectedModelId="modal-fixture-0" onSelect={() => { (window as any).__detailFixtureSelected = true }}>
       <Button>Open chat model picker</Button>
     </ModelSelectorV2>
