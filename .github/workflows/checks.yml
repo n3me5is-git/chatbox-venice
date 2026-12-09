@@ -246,7 +246,8 @@ jobs:
   ui:
     name: Simulated UI and browser checks
     if: inputs.test_scope != 'unit'
-    runs-on: ubuntu-latest
+    # The WebRTC end-to-end fixture uses the coturn package from Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
