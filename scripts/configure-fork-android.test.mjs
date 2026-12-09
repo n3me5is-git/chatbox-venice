@@ -13,7 +13,7 @@ test('generated Android manifest declares every audio permission Capacitor reque
     writeFileSync(join(root,'src/shared/paddle-ocr-artifacts.json'),JSON.stringify({version:1,models:null,android:null}))
     writeFileSync(join(root,'release/app/package.json'),JSON.stringify({version:'1.34.1'}))
     writeFileSync(join(root,'android/app/build.gradle'),'versionCode 1\nversionName "1.0.0"')
-    writeFileSync(join(root,'android/app/src/main/AndroidManifest.xml'),'<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application></application></manifest>')
+    writeFileSync(join(root,'android/app/src/main/AndroidManifest.xml'),'<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:usesCleartextTraffic="false"></application></manifest>')
     for(const file of ['DocumentSaverPlugin.java','SessionFolderPlugin.java','ArchiveStoragePlugin.java','VaultKeyPlugin.java','SharingBackgroundPlugin.java','SharingBackgroundService.java','KnowledgeIndexingBackgroundPlugin.java','KnowledgeIndexingBackgroundService.java','PaddleOCRPlugin.java'])copyFileSync(join(repository,'native/android',file),join(root,'native/android',file))
     const script=join(repository,'scripts/configure-fork-android.mjs')
     execFileSync(process.execPath,[script],{cwd:root})
@@ -27,6 +27,10 @@ test('generated Android manifest declares every audio permission Capacitor reque
     assert.ok(readFileSync(manifest,'utf8').includes('android:name="android.hardware.camera" android:required="false"'))
     execFileSync(process.execPath,[script],{cwd:root})
     for(const name of ['RECORD_AUDIO','MODIFY_AUDIO_SETTINGS'])assert.equal(readFileSync(manifest,'utf8').split('android.permission.'+name).length-1,1)
+    const application=readFileSync(manifest,'utf8').match(/<application[^>]*>/)?.[0]
+    assert.ok(application)
+    assert.equal(application.match(/android:usesCleartextTraffic="true"/g)?.length,1)
+    assert.doesNotMatch(application,/android:usesCleartextTraffic="false"/)
   }finally{
     assert.equal(dirname(root),temporary);assert.ok(basename(root).startsWith('chatbox-audio-manifest-'))
     rmSync(root,{recursive:true,force:true})

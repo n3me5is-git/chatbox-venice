@@ -40,7 +40,7 @@ export default abstract class BaseConfig implements ModelSettingUtil {
   }
 
   // 有四个来源：本地写死、后端配置、服务商模型列表、models.dev registry（fallback + enrichment）
-  public async getMergeOptionGroups(providerSettings: ProviderSettings): Promise<ProviderModelInfo[]> {
+  public async getMergeOptionGroups(providerSettings: ProviderSettings, requireProviderResponse = false): Promise<ProviderModelInfo[]> {
     const definition = getProviderDefinition(this.provider)
     if (definition?.modelsDevProviderId) {
       await getRegistry()
@@ -49,7 +49,8 @@ export default abstract class BaseConfig implements ModelSettingUtil {
     const localOptionGroups = providerSettings.models || []
     const [remoteModels, providerApiModels] = await Promise.all([
       definition?.modelListSource === 'provider-only' ? Promise.resolve([]) : this.listRemoteProviderModels().catch(() => []),
-      this.listProviderModels(providerSettings).catch(() => {
+      this.listProviderModels(providerSettings).catch((error: unknown) => {
+        if (requireProviderResponse) throw error
         return []
       }),
     ])

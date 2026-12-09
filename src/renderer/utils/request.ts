@@ -3,6 +3,7 @@ import platform from '@/platform'
 import { backgroundStreamPrototypeEnabled } from '@/native/background-stream'
 import { ApiError, BaseError, NetworkError } from '../../shared/models/errors'
 import { isLocalHost } from '../../shared/utils/network_utils'
+import { androidProviderHttpAddressError, getAndroidProviderHttp } from './android-provider-http'
 import { desktopDirectRequestFromWindow } from './desktop-direct-request'
 import { handleMobileRequest } from './mobile-request'
 
@@ -13,6 +14,14 @@ interface RequestOptions {
   signal?: AbortSignal
   retry?: number
   useProxy?: boolean
+}
+
+function getRequestOrigin(url: string): string {
+  try {
+    return new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost').origin
+  } catch {
+    return 'unknown'
+  }
 }
 
 async function retryRequest<T>(fn: () => Promise<T>, retry: number, url: string): Promise<T> {
@@ -27,11 +36,7 @@ async function retryRequest<T>(fn: () => Promise<T>, retry: number, url: string)
       if (e instanceof ApiError || (e instanceof Error && e.name === 'AbortError')) {
         throw e
       }
-      let origin = 'unknown'
-      try {
-        origin = new URL(url, typeof window !== 'undefined' ? window.location.origin : 'http://localhost').origin
-      } catch {}
-      requestError = e instanceof BaseError ? e : new NetworkError((e as Error).message, origin)
+      requestError = e instanceof BaseError ? e : new NetworkError((e as Error).message, getRequestOrigin(url))
 
       if (i < retry) {
         await new Promise((resolve) => setTimeout(resolve, 500))
@@ -57,10 +62,15 @@ function buildHeaders(options: RequestOptions, url: string): Headers {
 
 async function doRequest(url: string, options: RequestOptions): Promise<Response> {
   const { signal, retry = 3, useProxy = false, body, method } = options
+  const androidHttp = platform.type === 'mobile' ? getAndroidProviderHttp(url) : undefined
+  if (androidHttp === 'blocked') {
+    throw new NetworkError(androidProviderHttpAddressError(), getRequestOrigin(url))
+  }
+  const localAndroidHttp = androidHttp === 'local'
   let requestUrl = url
   const headers = buildHeaders(options, url)
   const nativeBackgroundStream =
-    platform.type === 'mobile' && backgroundStreamPrototypeEnabled && isBackgroundStreamRequest(url, body, headers)
+    platform.type === 'mobile' && !localAndroidHttp && backgroundStreamPrototypeEnabled && isBackgroundStreamRequest(url, body, headers)
 
   if (useProxy && !isLocalHost(url) && platform.type !== 'mobile' && platform.type !== 'desktop') {
     const version = await platform.getVersion()
@@ -70,7 +80,7 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
 
   const makeRequest = async () => {
     let res: Response
-    if (platform.type === 'mobile' && (useProxy || nativeBackgroundStream)) {
+    if (localAndroidHttp || (platform.type === 'mobile' && (useProxy || nativeBackgroundStream))) {
       res = await handleMobileRequest(requestUrl, method, headers, body, signal)
     } else if (platform.type === 'desktop' && useProxy && !isLocalHost(url)) {
       res = await desktopDirectRequestFromWindow(requestUrl, method, headers, body, signal)
@@ -91,7 +101,7 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
     return res
   }
 
-  return retryRequest(makeRequest, nativeBackgroundStream ? 0 : retry, requestUrl)
+  return retryRequest(makeRequest, nativeBackgroundStream || localAndroidHttp ? 0 : retry, requestUrl)
 }
 
 export const apiRequest = {
