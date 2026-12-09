@@ -40,6 +40,7 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('ui-store')).state.sidebarToolsCollapsed`),false)
   await writeFile(path.join(output,'sidebar-tools-expanded-mobile.png'),Buffer.from((await cdp('Page.captureScreenshot',{captureBeyondViewport:false})).data,'base64'))
   report.sidebarToolsCollapse=true;report.sidebarSpaceRecovered=true;report.sidebarPreferencePersisted=true;report.sidebarToolsReopened=true
+  const modelSheet = `[...document.querySelectorAll('.mantine-Drawer-body,[data-vaul-drawer]')].findLast(e=>e.offsetHeight&&e.textContent.includes('Options allowed by the catalog'))`
   async function swipe(selector) {
     let previous
     const p = await wait(async () => {
@@ -48,10 +49,19 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
       const stable=previous&&Math.abs(current.y-previous.y)<0.5
       previous=current
       return stable?current:false
-    }, 'Scrollable model list did not finish opening')
+    }, 'Scrollable model surface did not finish opening: '+selector)
     await cdp('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x:p.x,y:p.y}] })
     for (let i=1;i<=8;i++) { await cdp('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{x:p.x,y:p.y-p.distance*i/8}]}); await delay(25) }
     await cdp('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]}); await delay(150)
+  }
+  async function scrollDetailsWithMouse(modelId) {
+    const dialog = `[...document.querySelectorAll('[role="dialog"]')].find(e=>e.offsetHeight&&e.textContent.includes(${JSON.stringify(modelId)})&&e.textContent.includes('Options allowed by the catalog'))`
+    const scrollSurface = `(()=>{const modal=${dialog};return modal&&[modal,...modal.querySelectorAll('*')].find(e=>e.clientHeight>200&&e.scrollHeight>e.clientHeight&&['auto','scroll'].includes(getComputedStyle(e).overflowY))})()`
+    const point = await wait(() => evaluate(`(()=>{const e=${scrollSurface};if(!e)return null;const r=e.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+Math.min(r.height,innerHeight-r.y)/2;return e.contains(document.elementFromPoint(x,y))?{x,y}:null})()`), 'No usable desktop scroll surface for '+modelId)
+    await cdp('Input.dispatchMouseEvent', { type:'mouseWheel', ...point, deltaX:0, deltaY:650 })
+    await wait(() => evaluate(`(${scrollSurface})?.scrollTop>100`), 'Mouse wheel could not scroll model details for '+modelId)
+    await evaluate('window.__simulationBack()')
+    await wait(() => evaluate(`!(${dialog})`), 'Desktop details did not close for '+modelId)
   }
   await click(byText('Test long image model list'))
   const imageList = `document.querySelector('[data-model-scroll="image"]')`
@@ -65,6 +75,8 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   await click(`(${imageList}).querySelectorAll('button[aria-label="Model details"]').item(window.__pickerFixture.imageIds.length-1)`)
   await wait(() => evaluate(`document.body.textContent.includes('Technical catalog data')`), 'Last image model info is unavailable without a description')
   assert.equal(await evaluate('window.__longImageSelection'), undefined, 'Information must not change the selected model')
+  await swipe(modelSheet)
+  assert.ok(await evaluate(`(${modelSheet}).scrollTop>100`), 'Image model details did not scroll with touch')
   report.imageDetailsWithoutDescription = true
   await writeFile(path.join(output,'long-image-model-info.png'), Buffer.from((await cdp('Page.captureScreenshot',{captureBeyondViewport:false})).data,'base64'))
   await evaluate('window.__simulationBack()')
@@ -104,6 +116,8 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   await click(`(${studioList}).querySelector('button[aria-label^="Model details:"]')`)
   await wait(() => evaluate(`document.body.textContent.includes('Options allowed by the catalog')`), 'Info from a Studio option did not open')
   assert.equal(await evaluate(`document.body.textContent.includes('Filter not declared')`), true, 'Unknown filtering status must stay unknown')
+  await swipe(modelSheet)
+  assert.ok(await evaluate(`(${modelSheet}).scrollTop>100`), 'Studio model details did not scroll with touch')
   report.variantAndPrivacyDetails = true
   await writeFile(path.join(output,'long-studio-model-info.png'), Buffer.from((await cdp('Page.captureScreenshot',{captureBeyondViewport:false})).data,'base64'))
   await evaluate('window.__simulationBack()')
@@ -208,7 +222,7 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   await viewport(412, 915, true)
   await click(byText('Test chat model details'))
   await click(byText('Open chat model picker'))
-  const chatDetail = `[...document.querySelectorAll('.mantine-Drawer-body')].find(e=>e.offsetHeight&&e.textContent.includes('Options allowed by the catalog'))`
+  const chatDetail = modelSheet
   const otherDetailButton = `[...document.querySelectorAll('[role="option"], [data-testid="model-option"]')].find(e=>e.textContent.includes('Other chat fixture'))?.querySelector('button[aria-label="Model details"]')`
   await click(otherDetailButton)
   await wait(() => evaluate(`!!(${chatDetail}) && (${chatDetail}).textContent.includes('modal-fixture-1')`), 'The non-selected chat model detail did not open')
@@ -229,16 +243,18 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   const hover = await wait(() => evaluate(`(()=>{const e=${otherRow};if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`), 'The other model did not appear in the desktop picker')
   await cdp('Input.dispatchMouseEvent', { type:'mouseMoved', ...hover })
   await click(byText('Model details and options'))
-  const desktopDetail = `[...document.querySelectorAll('[role="dialog"]')].find(e=>e.offsetHeight&&e.textContent.includes('modal-fixture-1'))`
-  const desktopScroll = `(()=>{const modal=${desktopDetail};return modal&&[modal,...modal.querySelectorAll('*')].find(e=>e.clientHeight>200&&e.scrollHeight>e.clientHeight&&['auto','scroll'].includes(getComputedStyle(e).overflowY))})()`
-  const wheel = await wait(() => evaluate(`(()=>{const e=${desktopScroll};if(!e)return null;const r=e.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+Math.min(r.height,innerHeight-r.y)/2;return e.contains(document.elementFromPoint(x,y))?{x,y}:null})()`), 'The desktop model details have no usable scroll surface')
-  await cdp('Input.dispatchMouseEvent', { type:'mouseWheel', ...wheel, deltaX:0, deltaY:650 })
-  await wait(() => evaluate(`(${desktopScroll})?.scrollTop>100`), 'The desktop model details did not scroll with the mouse wheel')
-  await evaluate('window.__simulationBack()')
-  await wait(() => evaluate(`!(${desktopDetail})`), 'The desktop model details did not close')
+  await scrollDetailsWithMouse('modal-fixture-1')
   await click(byText('Close chat model fixture'))
+  await click(byText('Test desktop image model list'))
+  const imageRow = `document.querySelector('[data-model-scroll="native-images"] [role="option"]')`
+  const imageHover = await wait(() => evaluate(`(()=>{const e=${imageRow};if(!e?.offsetHeight)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`), 'The first model did not appear in the desktop image picker')
+  await cdp('Input.dispatchMouseEvent', { type:'mouseMoved', ...imageHover })
+  await click(byText('Model details and options'))
+  await scrollDetailsWithMouse(await evaluate('window.__pickerFixture.imageIds[0]'))
   await viewport(412, 915, true)
   report.chatModelDetailScroll = ['selected touch', 'other touch', 'other mouse']
+  report.studioModelDetailScroll = ['touch']
+  report.imageModelDetailScroll = ['touch', 'mouse']
   report.unifiedImageSelector = ['1440x1100 mouse', '360x800 touch']
   await writeFile(path.join(output,'model-picker-report.json'), JSON.stringify(report,null,2))
 }

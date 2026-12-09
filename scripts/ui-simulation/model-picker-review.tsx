@@ -60,10 +60,25 @@ function ReferenceChoiceFixture(){
    <MobileModelDrawer open={picker} onOpenChange={setPicker} modelGroups={[{providerId:'venice',label:'Venice',models:referenceRows.filter(row=>acceptsImageReferences(row,1))}]} selectedProvider="venice" selectedModel={id} onSelect={(_provider,next)=>manual(next)}/>
  </>
 }
-const images = fixture.models.filter(model => ['image','inpaint'].includes(model.type)).map(model => ({ modelId: model.id, displayName: model.model_spec.name || model.id, vendorMetadata: { ...model.model_spec, veniceType: model.type } }))
+const tallModelConstraints = Object.fromEntries(Array.from({ length: 60 }, (_, row) => ['limit_' + row, row]))
+const images = fixture.models.filter(model => ['image','inpaint'].includes(model.type)).map((model, index, entries) => ({
+  modelId: model.id,
+  displayName: model.model_spec.name || model.id,
+  description: index === 0 ? 'Image model with a full catalog card' : undefined,
+  vendorMetadata: {
+    ...model.model_spec,
+    veniceType: model.type,
+    ...((index === 0 || index === entries.length - 1) && { constraints: { ...model.model_spec.constraints, ...tallModelConstraints } }),
+  },
+}))
 const groups = [{ providerId: 'venice', label: 'Venice', models: images }]
 const allGroups=[...groups,...['OpenAI','OpenAI Sub Unofficial','Custom image provider'].map((label,index)=>({providerId:'fixture-'+index,label,isCustom:true,models:Array.from({length:85},(_,n)=>({modelId:'provider-'+index+'-image-'+n,displayName:label+' image '+n}))}))]
-const videos = fixture.models.filter(model => model.type === 'video') as MediaCatalogItem[]
+const videos = (fixture.models.filter(model => model.type === 'video') as MediaCatalogItem[]).map(model =>
+  model.id.startsWith('seedance-2-0-') ? {
+    ...model,
+    model_spec: { ...model.model_spec, constraints: { ...model.model_spec?.constraints, ...tallModelConstraints } },
+  } : model,
+)
 const service = {
   list: async () => [], subscribe: () => () => {}, cachedCatalog: async () => videos, catalog: async () => videos,
   start: async () => { throw Error('No generation is authorized by this UI test') }, isActive: () => false,
@@ -79,7 +94,7 @@ function ChatDetailsFixture() {
       modelId: 'modal-fixture-' + index, type: 'chat' as const, nickname,
       vendorMetadata: {
         privacy: 'private', veniceType: 'text', capabilities: { supportsReasoning: true },
-        constraints: Object.fromEntries(Array.from({ length: 60 }, (_, row) => ['limit_' + row, row])),
+        constraints: tallModelConstraints,
       },
     }))
     query.setQueryData(['venice-models', apiHost, veniceCredentialRevision(apiHost, apiKey), undefined], models)
