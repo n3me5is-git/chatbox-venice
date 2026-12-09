@@ -217,14 +217,28 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   assert.equal(await evaluate('Boolean(window.__detailFixtureSelected)'), false)
   await evaluate('window.__simulationBack()')
   await wait(() => evaluate(`!!(${otherDetailButton})?.offsetHeight`), 'Closing model details did not restore the chat model list')
-  await click(byLabel('Selected model details'))
+  await click(`document.querySelector('button[aria-label="Selected model details"]')`)
   await wait(() => evaluate(`!!(${chatDetail}) && (${chatDetail}).textContent.includes('modal-fixture-0')`), 'Selected chat model details did not open')
   await swipe(chatDetail)
   assert.ok(await evaluate(`(${chatDetail}).scrollTop > 100`), 'Selected chat model details could not be scrolled with a finger')
   await evaluate('window.__simulationBack()')
   await wait(() => evaluate(`!(${chatDetail})`), 'Selected model details did not close')
+  await viewport(1440, 900, false)
+  await click(byText('Open chat model picker'))
+  const otherRow = `[...document.querySelectorAll('[data-testid="model-option"]')].find(e=>e.offsetHeight&&e.textContent.includes('Other chat fixture'))`
+  const hover = await wait(() => evaluate(`(()=>{const e=${otherRow};if(!e)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`), 'The other model did not appear in the desktop picker')
+  await cdp('Input.dispatchMouseEvent', { type:'mouseMoved', ...hover })
+  await click(byText('Model details and options'))
+  const desktopDetail = `[...document.querySelectorAll('[role="dialog"]')].find(e=>e.offsetHeight&&e.textContent.includes('modal-fixture-1'))`
+  const desktopScroll = `(()=>{const modal=${desktopDetail};return modal&&[modal,...modal.querySelectorAll('*')].find(e=>e.clientHeight>200&&e.scrollHeight>e.clientHeight&&['auto','scroll'].includes(getComputedStyle(e).overflowY))})()`
+  const wheel = await wait(() => evaluate(`(()=>{const e=${desktopScroll};if(!e)return null;const r=e.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+Math.min(r.height,innerHeight-r.y)/2;return e.contains(document.elementFromPoint(x,y))?{x,y}:null})()`), 'The desktop model details have no usable scroll surface')
+  await cdp('Input.dispatchMouseEvent', { type:'mouseWheel', ...wheel, deltaX:0, deltaY:650 })
+  await wait(() => evaluate(`(${desktopScroll})?.scrollTop>100`), 'The desktop model details did not scroll with the mouse wheel')
+  await evaluate('window.__simulationBack()')
+  await wait(() => evaluate(`!(${desktopDetail})`), 'The desktop model details did not close')
   await click(byText('Close chat model fixture'))
-  report.chatModelDetailTouchScroll = ['selected', 'other']
+  await viewport(412, 915, true)
+  report.chatModelDetailScroll = ['selected touch', 'other touch', 'other mouse']
   report.unifiedImageSelector = ['1440x1100 mouse', '360x800 touch']
   await writeFile(path.join(output,'model-picker-report.json'), JSON.stringify(report,null,2))
 }
