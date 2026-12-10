@@ -951,7 +951,7 @@ describe('row transcript host', () => {
     expect(h.initialLocations.at(-1)).toBe(0)
     expect(h.scrollToIndex).not.toHaveBeenCalled()
   })
-  test('rejects an unmeasurable tail within a bounded deadline and keeps token navigation gated', async () => {
+  test('opens a loaded conversation when the virtual tail cannot be measured', async () => {
     vi.useFakeTimers()
     try {
       h.tailMounted = false
@@ -959,16 +959,88 @@ describe('row transcript host', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
       })
+      const loaded = h.controller!.getSnapshot()
+      expect(loaded.rows.length).toBeGreaterThan(0)
+      expect(loaded.firstWindowReady).toBe(false)
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5100)
       })
-      expect(h.firstReady).toBe(false)
-      expect(view.queryByTestId('minimap')).toBeNull()
-      expect(view.getByText('Try Again')).toBeTruthy()
+      expect(h.controller!.getSnapshot()).toMatchObject({
+        firstWindowReady: true,
+        layout: null,
+        operation: null,
+        revision: loaded.revision,
+        rows: loaded.rows,
+        hasOlder: true,
+      })
+      expect(h.read).toHaveBeenCalledTimes(1)
+      expect(view.getByTestId('minimap')).toBeTruthy()
+      expect(getComputedStyle(view.getByTestId('virtuoso')).visibility).toBe('visible')
+      expect(view.queryByText('Try Again')).toBeNull()
       expect(view.container.querySelector('.mantine-Loader-root')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  test('resumes the pending layout when the app returns to the foreground', async () => {
+    h.tailMounted = false
+    const view = render(<Host />)
+    await waitFor(() => expect(h.scrollIntoView).toHaveBeenCalled())
+    const controller = h.controller!
+    const layout = controller.getSnapshot().layout
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    try {
+      fireEvent(document, new Event('visibilitychange'))
+      const seeks = h.scrollIntoView.mock.calls.length
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 25)))
+      expect(h.scrollIntoView).toHaveBeenCalledTimes(seeks)
+      expect(controller.getSnapshot().layout).toBe(layout)
+      h.tailMounted = true
+      view.rerender(<Host />)
+      expect(h.firstReady).toBe(false)
+      hidden.mockReturnValue(false)
+      fireEvent(document, new Event('visibilitychange'))
+      await waitFor(() => expect(h.firstReady).toBe(true))
+      expect(h.read).toHaveBeenCalledTimes(1)
+      expect(h.currentScroller?.scrollTop).toBe(400)
+      expect(view.queryByText('Try Again')).toBeNull()
+    } finally {
+      hidden.mockRestore()
+    }
+  })
+
+  test('ignores a stale layout callback after leaving and reopening a conversation', async () => {
+    h.tailMounted = false
+    const pending = new Map<number, FrameRequestCallback>()
+    let frameId = 0
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      pending.set(++frameId, callback)
+      return frameId
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => pending.delete(id))
+    const previous = render(<Host />)
+    await waitFor(() => expect(h.scrollIntoView).toHaveBeenCalled())
+    const abandoned = h.controller!
+    const staleFrame = [...pending.values()].at(-1)!
+    previous.unmount()
+
+    h.tailMounted = true
+    const reopened = render(<Host />)
+    await waitFor(() => expect(h.controller!.getSnapshot().layout).not.toBeNull())
+    const current = h.controller!
+    const layout = current.getSnapshot().layout
+    act(() => staleFrame(performance.now()))
+    expect(current.getSnapshot().layout).toBe(layout)
+    expect(abandoned.getSnapshot().rows).toHaveLength(0)
+    for (let frame = 0; frame < 5; frame++) {
+      const callbacks = [...pending.values()]
+      pending.clear()
+      act(() => callbacks.forEach((callback) => callback(performance.now())))
+    }
+    expect(h.firstReady).toBe(true)
+    expect(h.read).toHaveBeenCalledTimes(2)
+    expect(reopened.queryByText('Try Again')).toBeNull()
   })
   test('settles the tail when rendering a long message blocks frames past the deadline', async () => {
     vi.useFakeTimers()
