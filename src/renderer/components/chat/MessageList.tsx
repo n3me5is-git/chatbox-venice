@@ -331,7 +331,12 @@ const MessageList = forwardRef<
   }, [owner, session.id, controller, follow, navigate, scrollToItem])
 
   const layoutFrame = useRef<number | null>(null)
-  const applying = useRef<number | null>(null)
+  const applying = useRef<{ requestId: number } | null>(null)
+  const stopLayout = useCallback(() => {
+    if (layoutFrame.current !== null) cancelAnimationFrame(layoutFrame.current)
+    layoutFrame.current = null
+    applying.current = null
+  }, [])
   const layoutCorrection = useCallback(
     (anchor: SessionTranscriptViewportAnchor) => {
       const element = anchor.messageId ? messageElement(anchor.messageId) : null
@@ -363,40 +368,59 @@ const MessageList = forwardRef<
           }
         }
         if (canYield) {
-          if (layoutFrame.current !== null) cancelAnimationFrame(layoutFrame.current)
-          layoutFrame.current = null
-          applying.current = null
+          stopLayout()
           controller.cancelLayout(layout.requestId)
         }
       }
       contentAnchor.onUserInput()
     },
-    [controller, contentAnchor, layoutCorrection, scrollByGeometry]
+    [controller, contentAnchor, layoutCorrection, scrollByGeometry, stopLayout]
   )
   const applyLayout = useCallback(() => {
+    if (document.hidden || live.current.transcript.controller !== controller) return
     const layout = live.current.transcript.layout
-    if (!layout || applying.current === layout.requestId || !scroller.current || !virtuoso.current) return
-    const currentItems = live.current.items
     if (
-      currentItems.some((item) => item.messages.length) &&
-      !container.current?.querySelector('[data-transcript-message]')
+      !layout ||
+      controller.getSnapshot().layout?.requestId !== layout.requestId ||
+      applying.current?.requestId === layout.requestId
     )
       return
-    if (layoutFrame.current !== null) cancelAnimationFrame(layoutFrame.current)
-    applying.current = layout.requestId
-    const isCurrent = () => controller.getSnapshot().layout?.requestId === layout.requestId
-    const index = layout.anchor.messageId
-      ? currentItems.findIndex((item) => item.messages.some((message) => message.id === layout.anchor.messageId))
-      : -1
-    if (layout.kind === 'tail') {
-      follow.resume()
-      if (currentItems.length && !lastItem.current) scrollToItem(currentItems.length - 1, 'end', 'auto', isCurrent)
-    } else {
-      follow.pause()
-      if (layout.kind === 'head' || index < 0) scrollToPosition({ top: 0, behavior: 'auto' })
-      else if (!layout.anchor.messageId || !messageElement(layout.anchor.messageId))
-        scrollToItem(index, 'start', 'auto', isCurrent)
+    stopLayout()
+    const attempt = { requestId: layout.requestId }
+    applying.current = attempt
+    const isCurrent = () =>
+      !document.hidden &&
+      live.current.transcript.controller === controller &&
+      applying.current === attempt &&
+      controller.getSnapshot().layout?.requestId === layout.requestId
+    let indexedItems: typeof items | undefined
+    let anchorIndex = -1
+    const getAnchorIndex = () => {
+      if (layout.kind !== 'anchor' && layout.kind !== 'preserve') return -1
+      const currentItems = live.current.items
+      if (currentItems !== indexedItems) {
+        indexedItems = currentItems
+        anchorIndex = currentItems.findIndex((item) =>
+          item.messages.some((message) => message.id === layout.anchor.messageId)
+        )
+      }
+      return anchorIndex
     }
+    let positionedViewport: HTMLElement | null = null
+    const positionViewport = (viewport: HTMLElement, index: number) => {
+      positionedViewport = viewport
+      if (layout.kind === 'tail') {
+        follow.resume()
+        if (live.current.items.length && !lastItem.current)
+          scrollToItem(live.current.items.length - 1, 'end', 'auto', isCurrent)
+      } else {
+        follow.pause()
+        if (layout.kind === 'head' || index < 0) scrollToPosition({ top: 0, behavior: 'auto' })
+        else if (!layout.anchor.messageId || !messageElement(layout.anchor.messageId))
+          scrollToItem(index, 'start', 'auto', isCurrent)
+      }
+    }
+    if (scroller.current?.clientHeight && virtuoso.current) positionViewport(scroller.current, getAnchorIndex())
     let stableAnchorFrames = 0
     let previousAnchorHeight = -1
     let stableTailFrames = 0
@@ -404,26 +428,45 @@ const MessageList = forwardRef<
     // The deadline counts frame time, capping each gap, so a long render on a slow device does not consume it.
     let layoutTime = 0
     let previousFrame: number | null = null
+    const acknowledge = (positioned: boolean) => {
+      if (!isCurrent()) return
+      stopLayout()
+      const viewport = scroller.current
+      if (viewport) {
+        if (scrollbarPointer.current) scrollbarPointer.current.scrollTop = viewport.scrollTop
+        follow.syncScrollPosition(viewport.scrollTop, Math.max(0, viewport.scrollHeight - viewport.clientHeight))
+      }
+      if (controller.acknowledgeLayout(layout.requestId)) {
+        contentAnchor.adopt(positioned && layout.kind === 'preserve' && 'offset' in layout.anchor ? layout.anchor : null)
+      }
+    }
     const nextFrame = () => {
       if (layoutTime < 5000) {
         layoutFrame.current = requestAnimationFrame(finish)
         return
       }
-      applying.current = null
-      controller.rejectLayout(layout.requestId, new Error('Message layout is unavailable'))
+      // The window is already loaded. A lost viewport or unmeasurable target affects positioning only.
+      acknowledge(false)
     }
     const finish = (time: number) => {
-      layoutTime += previousFrame === null ? 0 : Math.min(time - previousFrame, 100)
-      previousFrame = time
-      if (live.current.transcript.layout?.requestId !== layout.requestId) {
-        applying.current = null
+      if (!isCurrent()) {
+        if (applying.current === attempt) stopLayout()
         return
       }
+      layoutTime += previousFrame === null ? 0 : Math.min(time - previousFrame, 100)
+      previousFrame = time
       const element = layout.anchor.messageId ? messageElement(layout.anchor.messageId) : null
       const viewport = scroller.current
-      if (!viewport) {
-        applying.current = null
+      if (!viewport?.clientHeight || !virtuoso.current) {
+        nextFrame()
         return
+      }
+      const index = getAnchorIndex()
+      const currentItems = live.current.items
+      if (positionedViewport !== viewport) {
+        stableAnchorFrames = stableTailFrames = 0
+        previousAnchorHeight = previousTailHeight = -1
+        positionViewport(viewport, index)
       }
       if ((layout.kind === 'anchor' || layout.kind === 'preserve') && index >= 0) {
         if (!element) {
@@ -479,34 +522,28 @@ const MessageList = forwardRef<
           return
         }
       }
-      const acknowledge = () => {
-        if (live.current.transcript.layout?.requestId !== layout.requestId) return
-        applying.current = null
-        if (scrollbarPointer.current && scroller.current)
-          scrollbarPointer.current.scrollTop = scroller.current.scrollTop
-        if (scroller.current)
-          follow.syncScrollPosition(
-            scroller.current.scrollTop,
-            Math.max(0, scroller.current.scrollHeight - scroller.current.clientHeight)
-          )
-        controller.acknowledgeLayout(layout.requestId)
-        contentAnchor.adopt(layout.kind === 'preserve' && 'offset' in layout.anchor ? layout.anchor : null)
-      }
       if (layout.kind === 'tail' || ((layout.kind === 'anchor' || layout.kind === 'preserve') && index >= 0))
-        acknowledge()
-      else layoutFrame.current = requestAnimationFrame(acknowledge)
+        acknowledge(true)
+      else layoutFrame.current = requestAnimationFrame(() => acknowledge(true))
     }
     layoutFrame.current = requestAnimationFrame(finish)
-  }, [controller, follow, messageElement, contentAnchor, scrollByGeometry, scrollToPosition, scrollToItem])
+  }, [controller, follow, messageElement, contentAnchor, scrollByGeometry, scrollToPosition, scrollToItem, stopLayout])
+  useLayoutEffect(() => stopLayout, [controller, stopLayout])
   useLayoutEffect(() => {
     applyLayout()
   }, [transcript.layout, items, applyLayout])
-  useEffect(
-    () => () => {
-      if (layoutFrame.current !== null) cancelAnimationFrame(layoutFrame.current)
-    },
-    []
-  )
+  useEffect(() => {
+    const resumeLayout = () => {
+      if (document.hidden) stopLayout()
+      else applyLayout()
+    }
+    document.addEventListener('visibilitychange', resumeLayout)
+    window.addEventListener('pageshow', resumeLayout)
+    return () => {
+      document.removeEventListener('visibilitychange', resumeLayout)
+      window.removeEventListener('pageshow', resumeLayout)
+    }
+  }, [applyLayout, stopLayout])
   useEffect(() => {
     const release = (event: PointerEvent) => {
       if (scrollbarPointer.current?.pointerId === event.pointerId) scrollbarPointer.current = null
