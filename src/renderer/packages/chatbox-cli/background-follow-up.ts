@@ -5,6 +5,7 @@ import { getLogger } from '@/lib/utils'
 import { estimateTokensFromMessages } from '@/packages/token'
 import { rendererApplication } from '@/app/renderer-application'
 import { visitSelectedSessionMessages } from './session-row-scan'
+import { registerGenerationWork } from '@/packages/generation-work'
 
 const log = getLogger('chatbox-cli-background-follow-up')
 const RETRY_DELAY_MS = 1_000
@@ -26,6 +27,15 @@ const queues = new Map<string, QueuedNotification[]>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 const draining = new Set<string>()
 const knownIds = new Set<string>()
+const activityListeners = new Set<() => void>()
+function notifyActivity() { for (const listener of activityListeners) listener() }
+registerGenerationWork({
+  active: () => draining.size > 0 || [...queues.values()].some(queue => queue.some(entry => !entry.deferrals && !entry.attempts)),
+  subscribe: (listener) => {
+    activityListeners.add(listener)
+    return () => { activityListeners.delete(listener) }
+  },
+})
 
 export function formatBackgroundTaskNotification(notification: BackgroundTaskNotification): string {
   return [
@@ -178,6 +188,7 @@ async function drainQueue(sessionId: string): Promise<void> {
       if (!stoppedForFailure && queue.length > deferredCount) delay = 0
       scheduleDrain(sessionId, delay ?? 0)
     }
+    notifyActivity()
   }
 }
 
@@ -190,6 +201,7 @@ export function queueBackgroundTaskNotification(
   const queue = queues.get(sessionId) ?? []
   queue.push({ notification, originToolCallId, attempts: 0, deferrals: 0 })
   queues.set(sessionId, queue)
+  notifyActivity()
   scheduleDrain(sessionId)
 }
 

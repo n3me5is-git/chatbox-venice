@@ -1,5 +1,4 @@
-import { App } from '@capacitor/app'
-import { Capacitor } from '@capacitor/core'
+import { subscribeMobileExecutionAvailability } from '@/native/generation-background'
 import { buildExecutionHtml } from '@shared/mobile-work/execution-html'
 import { workerSource } from '@shared/mobile-work/generated/worker-source'
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
@@ -22,24 +21,10 @@ export default function MobileExecutionHost() {
   }, [job])
 
   useEffect(() => {
-    if(!Capacitor.isNativePlatform())return
-    let cancelled = false
-    let receivedState = false
-    // WebView visibility can lag behind the native resume event.
-    const subscription = App.addListener('appStateChange', ({ isActive }) => {
-      if (cancelled) return
-      receivedState = true
-      capacitorExecution.setForeground(isActive)
-    })
-    void subscription
-      .then(() => App.getState())
-      .then(({ isActive }) => {
-        if (!cancelled && !receivedState) capacitorExecution.setForeground(isActive)
-      })
-      .catch((error) => console.warn('Failed to read execution app state:', error))
+    const unsubscribe = subscribeMobileExecutionAvailability((available) => capacitorExecution.setForeground(available))
+    if (!unsubscribe) return
     return () => {
-      cancelled = true
-      void subscription.then((listener) => listener.remove()).catch(() => undefined)
+      unsubscribe()
       capacitorExecution.setForeground(false)
     }
   }, [])

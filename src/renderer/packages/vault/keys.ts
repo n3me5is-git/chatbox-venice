@@ -7,6 +7,7 @@ export type UnlockStatus={configured:boolean;pin:boolean;biometric:boolean;unloc
 const validPin=(pin:string)=>{if(!/^\d{6,64}$/.test(pin)&&pin.length<10)throw new Error('Use at least 6 PIN digits or a passphrase of 10 characters')}
 /** Keys are exported only transiently to authenticated device/PIN envelopes. No plaintext key is persisted. */
 export class VaultKeys {
+  private backgroundLock?: { dispose(): void }
   private keys=new Map<string,CryptoKey>();private running:Promise<unknown>=Promise.resolve();private listeners=new Set<(scope?:string)=>void>();private revision=0;private lockEpoch=0
   constructor(readonly settings:KeySettings,readonly device:DeviceProtector){}
   subscribe=(listener:(scope?:string)=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}
@@ -18,6 +19,27 @@ export class VaultKeys {
   async capabilities():Promise<DeviceCapabilities>{return this.device.capabilities()}
   async status(scope='app'):Promise<UnlockStatus>{const record=await this.record(scope);return {configured:!!record,pin:!!record?.pin,biometric:!!record?.biometric,unlocked:this.keys.has(scope),retryAt:record?.retryAt||0}}
   isUnlocked(scope:string){return scope==='public'||this.keys.has(scope)}
+  isBackgroundLockActive(){return this.backgroundLock!==undefined}
+  /** Seal the UI now and release retained keys once work already in progress has drained. */
+  lockAfterWork(subscribe:(listener:()=>void)=>()=>void,hasWork:()=>boolean){
+    if(this.backgroundLock)return
+    if(!hasWork()){this.lock();return}
+    this.lockEpoch++
+    const lock={dispose:()=>unsubscribe()}
+    this.backgroundLock=lock
+    const check=()=>{
+      if(this.backgroundLock!==lock||hasWork())return
+      this.clearBackgroundLock()
+      // The lock epoch was invalidated at admission. Do not invalidate a PIN
+      // challenge which the user initiated while the last response was finishing.
+      for(const id of this.keys.keys())if(id!=='public')this.keys.delete(id)
+      this.changed()
+    }
+    const unsubscribe=subscribe(check)
+    this.changed('app')
+    check()
+  }
+  private clearBackgroundLock(){this.backgroundLock?.dispose();this.backgroundLock=undefined}
   unlockedScopes(){return [...this.keys.keys()].filter(scope=>scope!=='public').sort()}
   async key(scope:string):Promise<CryptoKey>{if(this.keys.has(scope))return this.keys.get(scope)!;if(scope!=='public')throw new VaultLockedError(scope)
     return this.serial(async()=>{if(this.keys.has(scope))return this.keys.get(scope)!;let record=await this.record(scope)
@@ -49,8 +71,8 @@ export class VaultKeys {
         const failures=(record.failures||0)+1;await this.save(scope,record,{...record,failures,retryAt:failures>=5?Date.now()+Math.min(300000,30000*2**Math.min(4,failures-5)):0});this.changed(scope);throw new Error('The PIN or device key could not unlock this area')
       }
     }else{if(!record.biometric)throw new Error('Device unlock is not enabled');raw=decode64(await this.device.unprotect(record.biometric))}
-    try{if(raw.length!==32)throw new Error('Invalid protected key');const key=await aesKey(raw,true);await this.save(scope,record,{...record,failures:0,retryAt:0});if(epoch!==this.lockEpoch)throw new VaultLockedError(scope);this.keys.set(scope,key);this.changed(scope)}finally{raw.fill(0)}
+    try{if(raw.length!==32)throw new Error('Invalid protected key');const key=await aesKey(raw,true);await this.save(scope,record,{...record,failures:0,retryAt:0});if(epoch!==this.lockEpoch)throw new VaultLockedError(scope);if(scope==='app')this.clearBackgroundLock();this.keys.set(scope,key);this.changed(scope)}finally{raw.fill(0)}
   })}
-  lock(scope?:string){this.lockEpoch++;if(scope)this.keys.delete(scope);else for(const id of this.keys.keys())if(id!=='public')this.keys.delete(id);this.changed(scope)}
+  lock(scope?:string){this.lockEpoch++;if(!scope||scope==='app')this.clearBackgroundLock();if(scope)this.keys.delete(scope);else for(const id of this.keys.keys())if(id!=='public')this.keys.delete(id);this.changed(scope)}
   async exportScope(scope:string,backupKey:CryptoKey){const key=await this.key(scope);const raw=new Uint8Array(await crypto.subtle.exportKey('raw',key));try{return await seal(backupKey,raw,`backup:scope:${scope}:v1`)}finally{raw.fill(0)}}
 }

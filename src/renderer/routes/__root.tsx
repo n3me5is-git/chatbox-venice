@@ -171,6 +171,7 @@ function SettingsModalErrorFallback({ retry }: { error: Error; retry: () => void
 }
 
 function Root() {
+  useShortcut()
   useEffect(()=>{let cancelled=false,stop:undefined|(()=>void);if(process.env.NODE_ENV!=='test')void import('@/packages/knowledge-collections/linked-folder').then(module=>{if(!cancelled)stop=module.startKnowledgeFolderMonitoring()});return()=>{cancelled=true;stop?.()}},[])
   useEffect(()=>{if(process.env.NODE_ENV!=='test')void import('@/packages/session-rag/service').then(module=>module.startRagMonitoring())},[])
   useEffect(()=>{const vault=installedVaultFor(platform);if(!vault)return;let unlocked=JSON.stringify(vault.keys.unlockedScopes());return vault.keys.subscribe(()=>{const next=JSON.stringify(vault.keys.unlockedScopes());if(next===unlocked)return;unlocked=next;void rendererApplication.queryClient.resetQueries().catch(()=>{})})},[])
@@ -478,7 +479,6 @@ export const Route = createRootRoute({
     useI18nEffect()
     premiumActions.useAutoValidate() // 每次启动都执行 license 检查，防止用户在lemonsqueezy管理页面中取消了当前设备的激活
     useSystemLanguageWhenInit()
-    useShortcut()
     const theme = useAppTheme()
     const _theme = useTheme()
     const fontSize = useSettingsStore((state) => state.fontSize)

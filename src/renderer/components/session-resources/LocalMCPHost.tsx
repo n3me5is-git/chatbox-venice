@@ -10,28 +10,41 @@ import { MCP_SWEEP_INTERVAL } from '@/packages/local-mcp/retention'
 export default function LocalMCPHost(){
   useEffect(()=>{
     const ipc=window.electronAPI;if(platform.type!=='desktop'||!ipc?.onLocalMCPRequest)return
-    const requests=new Map<string,AbortController>()
+    const requests=new Map<string,{controller:AbortController;router:boolean}>()
     let restoreOnUnlock = true
     let lifecycle = new AbortController()
     const control = (command: string, input?: unknown) => ipc.invoke('local-mcp:control', command, input)
     const cancelWork = () => {
       lifecycle.abort()
-      for (const controller of requests.values()) controller.abort()
+      for (const {controller} of requests.values()) controller.abort()
       requests.clear()
     }
     const suspend = () => {
       if (!isApplicationLockPending()) return
       lifecycle.abort()
+      if (vault.keys.isBackgroundLockActive?.()) {
+        for (const {controller,router} of requests.values()) if (!router) controller.abort()
+      }
       restoreOnUnlock = true
       void control('suspend', true).then(localMCPChanged).catch(() => {})
     }
     const unsubscribe=ipc.onLocalMCPRequest(request=>{
       if(request.operation==='revoke'){void import('@/packages/local-mcp/application').then(module=>module.revokeApplicationMCP(request.grant)).catch(()=>{});void import('@/packages/multi-agent/runtime').then(module=>module.revokeExternalAgents(request.grant.token)).catch(()=>{});return}
-      if(request.operation==='cancel'){requests.get(request.id)?.abort();return}
-      const controller=new AbortController();requests.set(request.id,controller)
+      if(request.operation==='cancel'){requests.get(request.id)?.controller.abort();return}
+      const controller=new AbortController()
+      const router=request.grant.application?.mode==='router'
+      requests.set(request.id,{controller,router})
       const reply=(value:unknown)=>ipc.invoke('local-mcp:reply',request.id,redactLocalMCPResult(value,settingsStore.getState().getSettings()))
-      void import('@/packages/local-mcp/backend').then(module=>module.handleLocalMCP(request,controller.signal)).then(result=>{
+      const ensureSafeWhileDraining = () => {
+        if (!vault.keys.isBackgroundLockActive?.()) return request
+        // Retained decryption keys belong to the already-running local workflow.
+        // Only the separate router, limited by its existing locked admission, can use this window.
+        if (!router) throw Error('Unlock Chatbox to use this MCP operation')
+        return { ...request, locked: true }
+      }
+      void import('@/packages/local-mcp/backend').then(module=>module.handleLocalMCP(ensureSafeWhileDraining(),controller.signal)).then(result=>{
         controller.signal.throwIfAborted()
+        ensureSafeWhileDraining()
         // Only the internal admission RPC hands credentials to the main process.
         if(request.operation==='authorize_venice_http')return ipc.invoke('local-mcp:reply',request.id,{veniceCredential:result})
         return reply({result})
@@ -52,6 +65,9 @@ export default function LocalMCPHost(){
         if (locked) {
           restoreOnUnlock = true
           await control('suspend', true)
+          signal.throwIfAborted()
+          if (!vault.keys.isBackgroundLockActive?.())
+            await ipc.invoke('session-shell:control',{action:'suspend'}).catch(()=>{})
           signal.throwIfAborted()
           await restoreMCPProfiles(signal, { whileLocked: true })
           return

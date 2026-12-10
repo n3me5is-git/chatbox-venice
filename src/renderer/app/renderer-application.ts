@@ -7,6 +7,7 @@ import { rendererSessionFolderStore } from '@/adapters/RendererSessionFolderStor
 import { RendererSettingsStorage } from '@/adapters/RendererSettingsStorage'
 import { getLogger } from '@/lib/utils'
 import platform from '@/platform'
+import { registerGenerationWork } from '@/packages/generation-work'
 import { createRendererQueryLifecycle } from '@/react-bindings/renderer-query-lifecycle'
 import { authInfoStore } from '@/stores/authInfoStore'
 import { getCopilotName } from '@/stores/copilotStore'
@@ -96,8 +97,14 @@ export const rendererApplication = createRendererApplication({
   },
 })
 
+const unregisterGenerationWork = registerGenerationWork({
+  active: () => rendererApplication.generationRuntime.hasActiveWork(),
+  subscribe: (listener) => rendererApplication.generationRuntime.subscribe(listener),
+})
+
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
+    unregisterGenerationWork()
     rendererApplication.dispose()
     // This module creates and injects the Renderer QueryClient, so its host
     // lifecycle remains responsible for clearing it after application dispose.

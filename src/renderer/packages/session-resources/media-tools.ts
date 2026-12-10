@@ -20,9 +20,12 @@ import { mediaRuntimeStatus } from './media-cache'
 import { sessionMediaExecution } from './media-execution'
 
 async function assertMediaAccess(id: string) {
-  if (isApplicationLockPending()) throw Error('Unlock Chatbox to use local media tools')
-  const projects = vaultRuntimeFor(platform).projects
-  await projects.assertApp()
+  const { keys, projects } = vaultRuntimeFor(platform)
+  if (!keys.isBackgroundLockActive()) {
+    if (isApplicationLockPending()) throw Error('Unlock Chatbox to use local media tools')
+    await projects.assertApp()
+  }
+  await projects.assertSession(id)
   const settings = await sessionFiles.index(id, true)
   if (!settings.mediaEnabled || settings.toolsEnabled === false)
     throw Error('Local media tools are disabled for this chat')

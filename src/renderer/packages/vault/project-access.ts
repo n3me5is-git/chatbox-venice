@@ -23,11 +23,11 @@ export class ProjectAccess {
     if(this.library.drafts){const folders=new Set<string>();for(const [folder,policy] of Object.entries(await this.policies()))if(!this.keys.isUnlocked(policy.scope))folders.add(folder);if(folders.size){const current=await this.library.drafts(folders);if(epoch!==this.libraryEpoch)return this.assertLibraryKey(alias);if(current.has(alias)||current.has(alias.replace(/:/g,'')))throw new VaultLockedError('project')}}
   }
   async libraryKeyVisible(alias?:string){try{await this.assertLibraryKey(alias);return true}catch(error){if(error instanceof VaultLockedError)return false;throw error}}
-  async isApplicationLocked(){const enabled=await(this.appEnabled ||=this.settings.getSetting<boolean>('app-lock-enabled').then(value=>value===true));return enabled&&!this.keys.isUnlocked('app')}
+  async isApplicationLocked(){const enabled=await(this.appEnabled ||=this.settings.getSetting<boolean>('app-lock-enabled').then(value=>value===true));return this.keys.isBackgroundLockActive?.()||enabled&&!this.keys.isUnlocked('app')}
   async assertApp(){if(await this.isApplicationLocked())throw new VaultLockedError('app')}
   // A desktop background endpoint can keep ordinary storage available with the
   // UI locked. This does not unlock PIN/biometric keys or app administration.
-  private async storageLocked() { return await this.isApplicationLocked() && !await this.backgroundAccess?.() }
+  private async storageLocked() { return await this.isApplicationLocked() && !this.keys.isBackgroundLockActive?.() && !await this.backgroundAccess?.() }
   async assertStorage() { if (await this.storageLocked()) throw new VaultLockedError('app') }
   policies(){return this.cached ||= this.settings.getSetting<Policies>(POLICY).then(value=>value||{})}
   async folderScope(id?:string){return id?(await this.policies())[id]?.scope:null}

@@ -15,6 +15,7 @@ import { buildViewImageToolSet } from '@/packages/model-calls/toolsets/view-imag
 import { supportsToolResultImages } from '@shared/tools/view-image'
 import type { ModelInterface } from '@shared/models/types'
 import { rendererApplication } from '@/app/renderer-application'
+import { registerGenerationWork } from '@/packages/generation-work'
 import { createModel } from '@/adapters'
 import { vaultRuntimeFor } from '@/packages/vault/runtime'
 import { sessionFiles } from '@/packages/session-resources/files'
@@ -273,7 +274,8 @@ let installed = false
 export function initializeMultiAgent() {
   if (installed) return; installed = true
   const stop = () => { for (const id of grants.keys()) void multiAgentRuntime.stopRoot(id); grants.clear() }
-  window.addEventListener('chatbox:privacy-lock', stop); window.addEventListener('pagehide', stop); window.addEventListener('beforeunload', stop)
+  registerGenerationWork({ active: multiAgentRuntime.hasActiveWork, subscribe: multiAgentRuntime.subscribe })
+  window.addEventListener('pagehide', stop); window.addEventListener('beforeunload', stop)
   rendererApplication.sessionEvents.subscribe(event => {
     if (event.type === 'session-will-delete') for (const id of event.ids) { void multiAgentRuntime.stopRoot(id); grants.delete(id); loaded.delete(id) }
     if (event.type === 'session-command-committed') { const header = event.delta.header, grant = grants.get(header.id); if (grant) { const changed = JSON.stringify(header.settings?.multiAgent || null) !== grant.policyFingerprint; if (changed) grant.explicit = undefined; if (header.settings?.agentMode?.value !== 'on' || changed && header.settings?.multiAgent?.enabled !== true) void multiAgentRuntime.stopRoot(header.id) } }

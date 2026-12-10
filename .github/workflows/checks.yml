@@ -42,6 +42,8 @@ jobs:
         run: pnpm exec vitest run src/shared/models/utils/ollama-reasoning-fetch.test.ts src/shared/providers/definitions/models/reasoning-request-options.test.ts packages/chatbox-core/src/generation/BasicGenerationPreparation.test.ts
       - name: Local provider response and knowledge deadlines
         run: pnpm exec vitest run src/shared/utils/network_utils.test.ts src/shared/knowledge-request-deadline.test.ts src/renderer/utils/mobile-request.test.ts src/renderer/packages/knowledge-collections/llm-reasoning.test.ts src/main/session-attachment-rag/model-providers.test.ts src/main/session-attachment-rag/file-loaders.test.ts
+      - name: Preserve in-flight generation through application lock
+        run: pnpm exec vitest run src/renderer/components/security/AppGate.generation.test.tsx src/renderer/packages/generation-interaction.test.ts src/renderer/packages/vault/keys.test.ts src/renderer/packages/vault/project-access.test.ts src/renderer/packages/vault/background-lock.test.ts src/renderer/components/session-resources/LocalMCPHost.test.tsx src/renderer/packages/chatbox-cli/background-follow-up.test.ts packages/chatbox-core/src/generation/runtime-store.test.ts
       - name: Reply selection annotations on desktop and mobile
         run: pnpm exec vitest run src/renderer/components/chat/ReplyAnnotations.test.tsx src/renderer/components/InputBox/MessageInputField.test.tsx packages/chatbox-i18n/src/resources.test.ts
       - name: Tail-branch scrolling, DeepSeek adapters and Venice isolation
