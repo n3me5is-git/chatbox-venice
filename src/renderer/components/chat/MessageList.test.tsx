@@ -1019,8 +1019,15 @@ describe('row transcript host', () => {
       return frameId
     })
     vi.stubGlobal('cancelAnimationFrame', (id: number) => pending.delete(id))
+    const advanceFrame = () => {
+      const callbacks = [...pending.values()]
+      pending.clear()
+      act(() => callbacks.forEach((callback) => callback(performance.now())))
+    }
     const previous = render(<Host />)
-    await waitFor(() => expect(h.scrollIntoView).toHaveBeenCalled())
+    await waitFor(() => expect(h.controller!.getSnapshot().layout).not.toBeNull())
+    advanceFrame()
+    expect(h.scrollIntoView).toHaveBeenCalled()
     const abandoned = h.controller!
     const staleFrame = [...pending.values()].at(-1)!
     previous.unmount()
@@ -1033,11 +1040,7 @@ describe('row transcript host', () => {
     act(() => staleFrame(performance.now()))
     expect(current.getSnapshot().layout).toBe(layout)
     expect(abandoned.getSnapshot().rows).toHaveLength(0)
-    for (let frame = 0; frame < 5; frame++) {
-      const callbacks = [...pending.values()]
-      pending.clear()
-      act(() => callbacks.forEach((callback) => callback(performance.now())))
-    }
+    for (let frame = 0; frame < 5; frame++) advanceFrame()
     expect(h.firstReady).toBe(true)
     expect(h.read).toHaveBeenCalledTimes(2)
     expect(reopened.queryByText('Try Again')).toBeNull()
