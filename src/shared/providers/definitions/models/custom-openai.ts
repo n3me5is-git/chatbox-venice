@@ -13,6 +13,7 @@ import { pickOpenAICompatibleReasoningOptions } from '../../../utils/reasoning-c
 import {
   compatibleImageApiHeaders,
   createOpenAICompatibleImageModel,
+  getCompatibleImagePrompt,
   getOpenAIImageGenerationOptions,
 } from './openai-compatible-image'
 
@@ -123,7 +124,11 @@ export default class CustomOpenAI extends AbstractAISDKModel {
   }
 
   protected override getImageGenerationOptions(aspectRatio?: string) {
-    return getOpenAIImageGenerationOptions(this.options.model.modelId, aspectRatio)
+    return getOpenAIImageGenerationOptions(this.options.model.modelId, aspectRatio, this.options.model)
+  }
+
+  protected override getImageGenerationPrompt(params: Parameters<typeof getCompatibleImagePrompt>[1]) {
+    return getCompatibleImagePrompt(this.options.model, params)
   }
 
   protected override getMaxImagesPerGenerationRequest() {

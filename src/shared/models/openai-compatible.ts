@@ -5,6 +5,7 @@ import type { ModelDependencies } from '../types/adapters'
 import AbstractAISDKModel from './abstract-ai-sdk'
 import { ApiError } from './errors'
 import type { CallChatCompletionOptions, ModelInterface } from './types'
+import { readCompatibleImageCatalog } from './utils/compatible-image-catalog'
 import { isDeepSeekWeakToolUse } from './utils/deepseek'
 import { compatibleReasoningEfforts, parseReasoningEfforts, selectedCompatibleReasoningEffort } from './utils/compatible-reasoning'
 import { createFetchWithProxy } from './utils/fetch-proxy'
@@ -143,6 +144,8 @@ interface ListModelsResponse {
     capabilities?: string[]
     type?: string
     kind?: string
+    endpoints?: unknown
+    image_generation?: unknown
   }[]
 }
 
@@ -204,10 +207,12 @@ export async function fetchRemoteModels(
     const capabilities: NonNullable<ProviderModelInfo['capabilities']> = []
     const efforts = params.compatibleCatalog
       ? parseReasoningEfforts(item.reasoning_efforts) ?? parseReasoningEfforts(item.supported_reasoning_efforts) : undefined
-    if (efforts || declaredType) {
+    const compatibleImage = declaredType === 'image' ? readCompatibleImageCatalog(item.image_generation, item.endpoints) : undefined
+    if (efforts || declaredType || compatibleImage) {
       modelInfo.vendorMetadata = {
         ...(efforts ? { compatibleReasoningEfforts: efforts } : {}),
         ...(declaredType ? { compatibleModelType: true } : {}),
+        ...(compatibleImage ? { compatibleImage } : {}),
       }
     }
 

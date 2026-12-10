@@ -86,6 +86,12 @@ export class SessionFileStore {
   async python(id: string, enabled: boolean) {
     await this.edit(id, async () => { await this.storage.saveIndex(id,{...await this.index(id),pythonEnabled:enabled}) })
   }
+  async sandboxAccess(id: string, kind: 'packages' | 'network', enabled: boolean) {
+    const setting = kind === 'packages' ? 'pythonPackageDownloads' : 'sandboxNetwork'
+    await this.edit(id, async () => {
+      await this.storage.saveIndex(id, { ...await this.index(id, true), [setting]: enabled }, true)
+    })
+  }
   async media(id: string, enabled: boolean) {
     await this.edit(id, async () => { await this.storage.saveIndex(id,{...await this.index(id,true),mediaEnabled:enabled},true) })
   }

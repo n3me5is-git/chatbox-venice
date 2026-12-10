@@ -1567,6 +1567,10 @@ const sessionWorkspaceItalian:Record<string,string>={
   'Python ready on this device':'Python pronto su questo dispositivo','Python is not installed':'Python non è installato',
   'Optional Python packages':'Pacchetti Python opzionali',
   'Packages come from the pinned Pyodide catalog. Downloads contact jsDelivr without sending chat files or API keys. Python code cannot download packages or access the network.':'I pacchetti provengono dal catalogo Pyodide della versione verificata. I download contattano jsDelivr senza inviare file delle chat o chiavi API. Il codice Python non può scaricare pacchetti né accedere alla rete.',
+  'Allow the agent to download Python packages':'Consenti all’agente di scaricare pacchetti Python',
+  'Downloads verified packages from the Pyodide catalog via jsDelivr.':'Scarica pacchetti verificati dal catalogo Pyodide tramite jsDelivr.',
+  'Allow network access for workspace scripts':'Consenti l’accesso alla rete agli script dello spazio di lavoro',
+  'JavaScript and Python can make HTTP requests and send data to the addresses they call.':'JavaScript e Python possono inviare richieste HTTP e dati agli indirizzi che contattano.',
   'Update Python packages':'Aggiorna i pacchetti Python','Download Python':'Scarica Python','Remove Python runtime':'Rimuovi il runtime Python','Enable Python tools for this chat':'Abilita gli strumenti Python per questa chat',
   'Python is disabled for this chat':'Python è disabilitato per questa chat','Download the optional Python runtime first':'Scarica prima il runtime Python opzionale','Download the selected Python packages first':'Scarica prima i pacchetti Python selezionati',
   'Python runtime download failed':'Download del runtime Python non riuscito','Python runtime asset size mismatch':'La dimensione di un file del runtime Python non corrisponde','Python runtime asset verification failed':'Verifica di un file del runtime Python non riuscita',
@@ -1597,6 +1601,8 @@ Object.assign(forkEnglish,Object.fromEntries(Object.keys(sessionWorkspaceItalian
 Object.assign(forkTranslations['it-IT'],sessionWorkspaceItalian)
 const speechExportItalian:Record<string,string>={
  'Auto detect':'Rileva automaticamente',
+ 'Spoken language':'Lingua parlata',
+ 'Use app language':'Usa la lingua dell’app',
  'Speech privacy warning':'Avviso sulla privacy della voce',
  'Speech does not use the chat model’s E2EE. Your recording or reply text will be sent over HTTPS to the selected private speech provider.':'La voce non usa la cifratura E2EE del modello della chat. La registrazione o il testo della risposta verranno inviati tramite HTTPS al provider vocale privato selezionato.',
  'Private is a provider privacy claim. The speech request is not end-to-end encrypted. This permission applies only to this request.':'Privato è una dichiarazione del provider. La richiesta vocale non è cifrata end-to-end. Questa autorizzazione vale solo per questa richiesta.',

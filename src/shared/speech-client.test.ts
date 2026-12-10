@@ -27,6 +27,20 @@ it('uploads only the chosen audio to ASR and returns editable text without calli
   expect(result).toBe('Testo dettato');const request=f.request.mock.calls[0][0]
   expect(request.url).toContain('/audio/transcriptions');expect(request.body).toBeInstanceOf(FormData);expect(request.body.get('model')).toBe('asr-test');expect(request.body.get('file').name).toBe('voice.wav');expect(request.headers['Content-Type']).toBeUndefined();expect(f.request).toHaveBeenCalledTimes(1)
 })
+it('uses the spoken language selected in the microphone or leaves it to the ASR model in auto', async () => {
+  const f = await fixture()
+  f.settings.speechOptions = { language: 'en' }
+  const file = new File(['audio'], 'voice.wav', { type: 'audio/wav' })
+  for (const [chosen, expected] of [['it', 'it'], ['auto', null], [undefined, 'en']] as const) {
+    f.request.mockResolvedValueOnce(Response.json({ text: 'Una frase in italiano' }))
+    await expect(f.client.transcribe({}, file, new AbortController().signal, vi.fn(), chosen))
+      .resolves.toBe('Una frase in italiano')
+    const request = f.request.mock.lastCall![0]
+    expect(request.url).toMatch(/\/audio\/transcriptions$/)
+    expect(request.body.get('language')).toBe(expected)
+  }
+})
+
 it('never contacts a non-private or unknown speech model from a private chat',async()=>{
   for(const metadata of [undefined,{privacy:'anonymous'}]){
     const f=await fixture('private',metadata),confirm=vi.fn(async()=>true)

@@ -5,6 +5,7 @@ import {
 } from '@chatbox/core/generation'
 import { throwIfWorkAborted } from '@shared/mobile-work/abort'
 import { LocalWorkMode, WORK_INSTRUCTIONS } from '@shared/mobile-work/LocalWorkMode'
+import { QUICKJS_ENVIRONMENT, quickJsEnvironment } from '@shared/mobile-work/execution-contract'
 import { workModelDisclosure } from '@shared/mobile-work/model-disclosure'
 import { buildLocalViewImage } from '@shared/mobile-work/view-image'
 import { workspaceInputPath } from '@shared/mobile-work/workspace-inputs'
@@ -91,6 +92,8 @@ export async function prepareCapacitorSessionTools(request:CapacitorToolRequest,
   })
   const web = buildMobileWebTools(request.model, request.webBrowsing)
   const images = capacitorImageTools(request.model, request.sessionId, request.signal)
+  const { sandboxNetworkContext } = await import('@/packages/session-resources/sandbox-network')
+  const sandboxNetwork = !!await sandboxNetworkContext(request.sessionId).catch(() => undefined)
   const local = await capacitorWorkMode.createTools(
     {
       sessionId: request.sessionId,
@@ -98,6 +101,7 @@ export async function prepareCapacitorSessionTools(request:CapacitorToolRequest,
       skillPreferences: request.globalSettings.mobileSkillPreferences,
       ...workModelDisclosure(request.settings, request.globalSettings),
       signal: request.signal,
+      sandboxNetwork,
     },
     { ...web.tools, ...images?.tools, ...memoryTools, ...mcp.tools },
     restoreActive
@@ -115,7 +119,7 @@ export async function prepareCapacitorSessionTools(request:CapacitorToolRequest,
   Object.assign(local.tools,common.tools)
   const tools=guardSharedSessionTools(request.sessionId,request.messages,local.tools)
   const active=local.active
-  return {tools,active,instructions:common.instructions,unavailable:mcp.unavailable,prepareStepMessages:async(messages:import('ai').ModelMessage[])=>{
+  return {tools,active,sandboxNetwork,instructions:common.instructions,unavailable:mcp.unavailable,prepareStepMessages:async(messages:import('ai').ModelMessage[])=>{
     let prepared=images?await images.prepareStepMessages(messages):messages
     if(sessionImages?.injectImagesIntoStepMessages)prepared=await sessionImages.injectImagesIntoStepMessages(prepared)
     return prepared
@@ -160,7 +164,7 @@ export async function prepareCapacitorWorkMode(
         ...memory,
         infoParts,
         tools,
-        instructions: `${memory.instructions ?? ''}${WORK_INSTRUCTIONS}${common.instructions}${common.unavailable.length ? '\nSome enabled MCP services are unavailable. Do not claim to have used their tools.' : ''}`,
+        instructions: `${memory.instructions ?? ''}${WORK_INSTRUCTIONS.replace(QUICKJS_ENVIRONMENT, quickJsEnvironment(common.sandboxNetwork))}${common.instructions}${common.unavailable.length ? '\nSome enabled MCP services are unavailable. Do not claim to have used their tools.' : ''}`,
       }
     },
   }).prepare(request)

@@ -2,9 +2,8 @@ import {assertRagSourcePath,isRagInternal} from '@shared/session-rag-policy'
 import { tool, type ToolSet } from 'ai'
 import { z } from 'zod'
 import { isTextResource,resourceMime } from '@shared/session-resources'
-import { executeSessionCode } from '@shared/session-workspace-execution'
-import { QUICKJS_ENVIRONMENT, QUICKJS_FILES } from '@shared/mobile-work/execution-contract'
-import { capacitorExecution } from '@/packages/mobile-work-mode/execution-service'
+import { quickJsEnvironment, QUICKJS_FILES } from '@shared/mobile-work/execution-contract'
+import { sessionResourceAPI } from './api'
 import { sessionFiles } from './files'
 import { listSessionResources, readSessionResource } from './service'
 import type { ImageToolResults } from '@/packages/model-calls/toolsets/view-image'
@@ -75,9 +74,9 @@ export async function buildSessionWorkspaceTools(id:string,imageResults?:ImageTo
       toModelOutput:async options=>parseViewImageToolResult(options.output)&&imageResults?imageResults.toModelOutput(options):{type:'text' as const,value:JSON.stringify(options.output)??String(options.output)},
     }),
     session_js:tool({
-      description:QUICKJS_ENVIRONMENT+'\n'+QUICKJS_FILES+'\nThis tool uses the encrypted session explorer workspace. Only inputPaths are readable. Successful output changes appear in its file tree; they are not library deliverables until explicitly delivered. A fresh runtime is discarded after every call.',
+      description:quickJsEnvironment(resourceIndex.sandboxNetwork===true)+'\n'+QUICKJS_FILES+'\nThis tool uses the encrypted session explorer workspace. Only inputPaths are readable. Successful output changes appear in its file tree; they are not library deliverables until explicitly delivered. A fresh runtime is discarded after every call.',
       inputSchema:z.object({code:z.string().max(100000),inputPaths:z.array(z.string()).max(128).default([])}).strict(),
-      execute:({code,inputPaths},options)=>executeSessionCode(sessionFiles,capacitorExecution,id,code,inputPaths,options.abortSignal??new AbortController().signal),
+      execute:({code,inputPaths},options)=>sessionResourceAPI.execute(id,code,inputPaths,options.abortSignal??new AbortController().signal),
     }),
   }
 }

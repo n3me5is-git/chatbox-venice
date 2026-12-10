@@ -10,7 +10,10 @@ export interface WorkerRequest {
   timeoutMs?: number
   skillPreferences?: MobileSkillPreferences
   documentName?: string
+  allowNetwork?: boolean
 }
+
+export type WorkerNetworkResponse = { status: number; content_type: string | null; body_base64: string }
 
 export interface WorkerResponse {
   id: string
@@ -29,7 +32,7 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export async function runRequest(request: WorkerRequest): Promise<WorkerResponse> {
+export async function runRequest(request: WorkerRequest, network?: (request: Record<string, unknown>) => Promise<WorkerNetworkResponse>): Promise<WorkerResponse> {
   let stdout = ''
   let files: WorkerFiles | undefined
   try {
@@ -85,6 +88,10 @@ export async function runRequest(request: WorkerRequest): Promise<WorkerResponse
         return { path }
       },
       'files.list': () => workspace.list(),
+    }
+    if (network) handlers['network.fetch'] = async (url, method, body, headers) => {
+      const response = await network({ url, method, body, headers })
+      return { ...response, text: new TextDecoder().decode(decodeBase64(response.body_base64)) }
     }
     let documentsPromise: Promise<ReturnType<typeof import('./documents')['createDocumentTools']>> | undefined
     for (const method of [
@@ -170,6 +177,32 @@ export async function runRequest(request: WorkerRequest): Promise<WorkerResponse
           globalThis.files = Object.freeze(Object.fromEntries(['readText', 'writeText', 'readBase64', 'writeBase64', 'list'].map(name => [name, invoke('files.' + name)])));
           globalThis.docs = Object.freeze(Object.fromEntries(['readSpreadsheet', 'writeSpreadsheet', 'writePresentation', 'readDocument', 'readPresentation'].map(name => [name, invoke('docs.' + name)])));
           globalThis.console = Object.freeze(Object.fromEntries(['log', 'info', 'warn', 'error'].map(name => [name, (...values) => log(values.map(value => typeof value === 'string' ? value : JSON.stringify(value)).join(' '))])));
+          ${network ? `
+            const fetchData = invoke('network.fetch');
+            const decode = source => {
+              const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+              const bytes = new Uint8Array((source.length / 4) * 3 - (source.endsWith('==') ? 2 : source.endsWith('=') ? 1 : 0));
+              for (let i = 0, at = 0; i < source.length; i += 4) {
+                const a = alphabet.indexOf(source[i]), b = alphabet.indexOf(source[i+1]);
+                const c = alphabet.indexOf(source[i+2]), d = alphabet.indexOf(source[i+3]);
+                bytes[at++] = (a << 2) | (b >> 4);
+                if (c >= 0) bytes[at++] = (b << 4) | (c >> 2);
+                if (d >= 0) bytes[at++] = (c << 6) | d;
+              }
+              return bytes.buffer;
+            };
+            globalThis.fetch = async (url, options = {}) => {
+              const { status, content_type, body_base64, text } = await fetchData(String(url), String(options.method || 'GET').toUpperCase(), options.body || '', JSON.stringify(options.headers || {}));
+              return {
+                status,
+                ok: status >= 200 && status < 300,
+                headers: { get: name => String(name).toLowerCase() === 'content-type' ? content_type : null },
+                text: async () => text,
+                json: async () => JSON.parse(text),
+                base64: async () => body_base64,
+                arrayBuffer: async () => decode(body_base64)
+              };
+            };` : ''}
         })();
       `)
       context.unwrapResult(bootstrap).dispose()

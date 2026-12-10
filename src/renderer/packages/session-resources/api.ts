@@ -15,6 +15,8 @@ export const sessionResourceAPI={
   },
   configure:async(id:string,enabled:boolean)=>(await files()).sessionFiles.tools(id,enabled),
   configurePython:async(id:string,enabled:boolean)=>(await files()).sessionFiles.python(id,enabled),
+  configureSandboxAccess: async (id: string, kind: 'packages' | 'network', enabled: boolean) =>
+    (await files()).sessionFiles.sandboxAccess(id, kind, enabled),
   pythonStatus:async()=>(await import('./python-cache')).pythonRuntimeStatus(),
   installPython:async(names:string[],signal:AbortSignal,progress:(name:string)=>void)=>(await import('./python-cache')).installPythonRuntime(names,signal,progress),
   clearPython:async()=>(await import('./python-cache')).clearPythonRuntime(),
@@ -25,7 +27,12 @@ export const sessionResourceAPI={
   execute:async(id:string,code:string,paths:string[],signal:AbortSignal)=>{
     const {executeSessionCode}=await import('@shared/session-workspace-execution')
     const {capacitorExecution}=await import('@/packages/mobile-work-mode/execution-service')
-    return executeSessionCode((await files()).sessionFiles,capacitorExecution,id,code,paths,signal)
+    const { sandboxNetworkContext } = await import('./sandbox-network')
+    const context = await sandboxNetworkContext(id)
+    return executeSessionCode((await files()).sessionFiles, {
+      execute: (source, inputs, executionSignal) =>
+        capacitorExecution.execute(source, inputs, executionSignal, undefined, undefined, context),
+    }, id, code, paths, signal)
   },
   create:async(id:string,path:string,bytes:Uint8Array,mime?:string)=>(await files()).sessionFiles.write(id,path,bytes,{mime}),
   mkdir:async(id:string,path:string)=>(await files()).sessionFiles.mkdir(id,path),

@@ -1,14 +1,32 @@
 import { createOpenAI } from '@ai-sdk/openai'
 import type { ImageModel } from 'ai'
+import { compatibleImageSettings } from '../../../models/utils/compatible-image-catalog'
+import type { ProviderModelInfo } from '../../../types'
 import { getOpenAIImageSizeForRatio } from '../image-models'
 
 export function getOpenAIImageGenerationOptions(
   modelId: string,
-  aspectRatio?: string
+  aspectRatio?: string,
+  model?: ProviderModelInfo
 ): { size?: `${number}x${number}` } {
   if (!aspectRatio || aspectRatio === 'auto') return {}
-  const size = getOpenAIImageSizeForRatio(modelId, aspectRatio)
+  const config = model && compatibleImageSettings(model)
+  const size = config?.ratios
+    ? config.sizes?.[aspectRatio]
+    : getOpenAIImageSizeForRatio(modelId, aspectRatio)
   return size ? { size } : {}
+}
+
+export function getCompatibleImagePrompt(
+  model: ProviderModelInfo,
+  { prompt, images }: { prompt: string; images?: { imageUrl: string }[] }
+) {
+  if (!images?.length) return prompt
+  const maxInputs = compatibleImageSettings(model)?.maxInputs
+  if (!maxInputs || images.length > maxInputs) {
+    throw new Error('The model does not support this number of input images')
+  }
+  return { text: prompt, images: images.map(image => image.imageUrl) }
 }
 
 export function compatibleImageApiHeaders(apiHost: string): Record<string, string> | undefined {

@@ -73,7 +73,7 @@ export class SpeechClient {
     if(!response.ok){await response.body?.cancel();throw new SpeechError('Speech request failed (HTTP {{status}}). No automatic retry was made.',{status:response.status})}
     return response
   }
-  async transcribe(context:SpeechContext,file:File,signal:AbortSignal,confirm:()=>Promise<boolean>){
+  async transcribe(context:SpeechContext,file:File,signal:AbortSignal,confirm:()=>Promise<boolean>,spokenLanguage?:string){
     if(!file.size||file.size>25*1024*1024)throw new SpeechError('Choose an audio recording up to 25 MB')
     const selected=await this.authorize('asr',context,signal,confirm)
     if (selected.provider.id === 'deepseek') {
@@ -90,7 +90,8 @@ export class SpeechClient {
       return text
     }
     const form=new FormData();form.set('model',selected.selection.model);form.set('file',file);form.set('response_format','json')
-    if(selected.options.language&&selected.options.language!=='auto')form.set('language',selected.options.language)
+    const language = (spokenLanguage ?? selected.options.language)?.trim()
+    if (language && language !== 'auto') form.set('language', language)
     const response=await this.call(selected.provider,selected.origin+'/audio/transcriptions',form,signal)
     const bytes=await boundedBytes(response,1024*1024,signal)
     try{

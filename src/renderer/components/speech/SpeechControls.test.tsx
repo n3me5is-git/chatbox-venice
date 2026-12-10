@@ -12,7 +12,7 @@ vi.mock('@/platform',()=>({default:{type:'desktop'}}))
 vi.mock('@/components/venice/VeniceRecorder',()=>({VeniceRecorder:({onRecorded}:any)=><button onClick={()=>onRecorded(new File(['audio'],'recording.wav',{type:'audio/wav'}))}>Record test audio</button>}))
 vi.mock('@/components/common/AdaptiveModal',()=>({AdaptiveModal:({opened,title,children}:any)=>opened?<div role="dialog" aria-label={title}>{children}</div>:null}))
 vi.mock('./SpeechConsent',()=>({requestSpeechConsent:state.consent}))
-vi.mock('react-i18next',()=>({useTranslation:()=>({})}))
+vi.mock('react-i18next',()=>({useTranslation:()=>({i18n:{resolvedLanguage:'it-IT'}})}))
 Object.defineProperty(window,'matchMedia',{value:vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}))})
 vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}})
 import { SpeechMicrophone,SpeechReadAloud } from './SpeechControls'
@@ -26,6 +26,7 @@ it('puts transcription into the draft only after an explicit action',async()=>{
   const onText=vi.fn();render(<MantineProvider><SpeechMicrophone context={{sessionId:'one'}} onText={onText}/></MantineProvider>)
   fireEvent.click(screen.getByRole('button',{name:'Dictate a prompt'}));fireEvent.click(await screen.findByRole('button',{name:'Record test audio'}));expect(onText).not.toHaveBeenCalled();expect(state.transcribe).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button',{name:'Transcribe into draft'}));await waitFor(()=>expect(onText).toHaveBeenCalledWith('Editable dictated text'));expect(screen.queryByRole('dialog')).toBeNull()
+  expect(state.transcribe.mock.calls[0][4]).toBe('it')
 })
 it('shows the privacy block when a disabled speech control is tapped, without opening a recorder',async()=>{
   state.settings.speechCatalog=[];state.check.mockRejectedValue(new SpeechError('Speech is disabled because this chat is private and the speech model is not declared private. Choose a private speech model in Default models.'))

@@ -26,7 +26,7 @@ export async function runPythonWorker(request:any,limitMemory:(bytes:Uint8Array)
   const safe=(path:string)=>{if(!path||path.length>240||/[\\:%\u0000-\u001f]/.test(path)||path.startsWith('/')||path.split('/').some(part=>!part||part==='.'||part==='..'))throw new Error('Invalid session file path');return path}
   try{
     const base='https://chatbox-runtime.invalid/'
-    // Package loading is local too. The browser CSP independently blocks every network connection.
+    // Runtime assets are served locally. The CSP keeps the worker offline, including for network-enabled sessions.
     globalThis.fetch=(async(input:any)=>{
       const target=typeof input==='string'?input:input instanceof URL?input.href:input?.url
       if(typeof target!=='string')throw new Error('Invalid Python runtime request')
@@ -43,6 +43,32 @@ export async function runPythonWorker(request:any,limitMemory:(bytes:Uint8Array)
     const {default:createPyodideModule}=await importModule(moduleURL('pyodide.asm.mjs'))
     const py=await loadPyodide({indexURL:base,packageBaseUrl:base,lockFileContents:lock,createPyodideModule,jsglobals:Object.create(null),stdout:append,stderr:append,stdin:()=>null,env:{HOME:'/workspace',MPLBACKEND:'Agg'}})
     if(packages.length)await py.loadPackage(packages)
+    if (request.allowNetwork === true) {
+      let nextRequest = 0
+      const pending = new Map<number, { resolve: (value: string) => void; reject: (error: Error) => void }>()
+      self.addEventListener('message', (event: MessageEvent) => {
+        const reply = event.data?.networkReply
+        const call = pending.get(reply?.id)
+        if (!call) return
+        pending.delete(reply.id)
+        if (reply.error) call.reject(new Error(reply.error))
+        else call.resolve(JSON.stringify(reply.result))
+      })
+      py.registerJsModule('chatbox_net', {
+        fetch: (url: string, method = 'GET', body = '', headers = '{}') => {
+          if (typeof url !== 'string' || url.length > 4096 || typeof method !== 'string' || method.length > 8 ||
+              typeof body !== 'string' || body.length > 1024 * 1024 || typeof headers !== 'string' || headers.length > 8192) {
+            throw new Error('Invalid Python HTTP request')
+          }
+          if (nextRequest >= 8) throw new Error('Python HTTP request limit reached')
+          const requestId = ++nextRequest
+          return new Promise<string>((resolve, reject) => {
+            pending.set(requestId, { resolve, reject })
+            self.postMessage({ networkRequest: { id: requestId, url, method, body, headers } })
+          })
+        },
+      })
+    }
     py.FS.mkdirTree('/workspace')
     for(const [path,file]of Object.entries(files) as [string,{base64:string}][]){safe(path);const target='/workspace/'+path;py.FS.mkdirTree(target.slice(0,target.lastIndexOf('/')));py.FS.writeFile(target,Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0)))}
     py.FS.chdir('/workspace')
@@ -64,11 +90,24 @@ export async function runPythonWorker(request:any,limitMemory:(bytes:Uint8Array)
   }catch(error){return {id,result:{stdout,files:{},error:String((error as Error)?.message||error).slice(0,4000)}}}
 }
 export function buildPythonExecutionHtml(id:string,token:string){
-  const source='self.onmessage=async event=>{const result=await ('+runPythonWorker.toString()+')(event.data,('+limitPythonMemory.toString()+'));self.postMessage(result)}'
+  const source='self.addEventListener("message",async event=>{const result=await ('+runPythonWorker.toString()+')(event.data,('+limitPythonMemory.toString()+'));self.postMessage(result)},{once:true})'
   const encoded=JSON.stringify('data:text/javascript;charset=utf-8,'+encodeURIComponent(source)).replace(/</g,'\\u003c')
   return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' data:; worker-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"><script>
 let worker,finished=false;const send=result=>{if(finished)return;finished=true;worker?.terminate();parent.postMessage(JSON.stringify({channel:${JSON.stringify(PYTHON_MESSAGE_CHANNEL)},token:${JSON.stringify(token)},id:${JSON.stringify(id)},result}),'*')};
-window.addEventListener('message',event=>{if(event.source!==parent||event.data?.token!==${JSON.stringify(token)}||event.data?.id!==${JSON.stringify(id)}||worker)return;try{worker=new Worker(${encoded},{type:'module'});worker.onmessage=event=>send(event.data.result);worker.onerror=()=>send({stdout:'',files:{},error:'Python worker failed'});worker.postMessage(event.data.request)}catch{send({stdout:'',files:{},error:'Python worker failed'})}});
+window.addEventListener('message',event=>{
+  if(event.source!==parent||event.data?.token!==${JSON.stringify(token)}||event.data?.id!==${JSON.stringify(id)})return;
+  if(worker){if(event.data.networkReply)worker.postMessage({networkReply:event.data.networkReply});return}
+  try{
+    worker=new Worker(${encoded},{type:'module'});
+    worker.onmessage=event=>{
+      if(event.data.networkRequest){
+        parent.postMessage({channel:${JSON.stringify(PYTHON_MESSAGE_CHANNEL)},token:${JSON.stringify(token)},id:${JSON.stringify(id)},networkRequest:event.data.networkRequest},'*');
+      }else send(event.data.result);
+    };
+    worker.onerror=()=>send({stdout:'',files:{},error:'Python worker failed'});
+    worker.postMessage(event.data.request)
+  }catch{send({stdout:'',files:{},error:'Python worker failed'})}
+});
 parent.postMessage({channel:${JSON.stringify(PYTHON_MESSAGE_CHANNEL)},token:${JSON.stringify(token)},id:${JSON.stringify(id)},ready:true},'*');
 </script>`
 }

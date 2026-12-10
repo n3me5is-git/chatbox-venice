@@ -10,20 +10,23 @@ export interface ExecutionResult {
   error?: string
   parsed?: ParsedLocalDocument
 }
-export interface ExecutionJob {
+export type WorkspaceExecutionContext = { networkSessionId: string }
+
+export interface ExecutionJob<Context = WorkspaceExecutionContext> {
   id: string
   code: string
   files: WorkspaceFiles
   timeoutMs: number
   documentName?: string
   skillPreferences?: MobileSkillPreferences
+  context?: Context
 }
 
 /** Owns one disposable worker at a time; queued callers never share a JS context. */
-export class MobileExecutionService {
+export class MobileExecutionService<Context = WorkspaceExecutionContext> {
   constructor(private readonly timing={executionTimeoutMs:20_000,hostTimeoutMs:30_000}){}
   private listeners = new Set<() => void>()
-  private job: ExecutionJob | null = null
+  private job: ExecutionJob<Context> | null = null
   private finish: ((result?: ExecutionResult, error?: Error) => void) | null = null
   private tail: Promise<unknown> = Promise.resolve()
   private foreground = true
@@ -57,12 +60,13 @@ export class MobileExecutionService {
     files: WorkspaceFiles,
     signal: AbortSignal,
     documentName?: string,
-    skillPreferences?: MobileSkillPreferences
+    skillPreferences?: MobileSkillPreferences,
+    context?: Context
   ): Promise<ExecutionResult> {
     if (signal.aborted) return Promise.reject(new Error('Execution stopped'))
     const run = this.tail
       .catch(() => undefined)
-      .then(() => this.start(code, files, signal, documentName, skillPreferences))
+      .then(() => this.start(code, files, signal, documentName, skillPreferences, context))
     this.tail = run
     return new Promise((resolve, reject) => {
       const abort = () => reject(new Error('Execution stopped'))
@@ -76,7 +80,8 @@ export class MobileExecutionService {
     files: WorkspaceFiles,
     signal: AbortSignal,
     documentName?: string,
-    skillPreferences?: MobileSkillPreferences
+    skillPreferences?: MobileSkillPreferences,
+    context?: Context
   ): Promise<ExecutionResult> {
     throwIfWorkAborted(signal)
     if (this.disposed) return Promise.reject(new Error('Execution host closed'))
@@ -103,6 +108,7 @@ export class MobileExecutionService {
         files,
         timeoutMs: this.timing.executionTimeoutMs,
         skillPreferences,
+        ...(context === undefined ? {} : { context }),
         ...(documentName ? { documentName } : {}),
       }
       this.emit()

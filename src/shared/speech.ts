@@ -4,6 +4,21 @@ import { veniceSessionTextPrivacy } from '@chatbox/core/domain/settings/venice-p
 export type SpeechKind='asr'|'tts'
 export type SpeechCatalogModel=NonNullable<Settings['speechCatalog']>[number]
 export type SpeechPrivacy='standard'|'private'|'e2ee'
+
+export function appSpeechLanguage(locale?: string): string {
+  const language = locale?.split(/[-_]/, 1)[0].toLowerCase()
+  return language && /^[a-z]{2}$/.test(language) ? language : 'auto'
+}
+
+export function speechLanguageOptions(locale: string | undefined, autoLabel: string, selected?: string) {
+  const codes = ['it', 'en', 'de', 'fr', 'es', 'pt', 'zh', 'ja', 'ko', 'ru', 'ar', 'tr', 'sv', 'no']
+  const labels = new Intl.DisplayNames(locale || 'en', { type: 'language' })
+  return [
+    { value: 'auto', label: autoLabel },
+    ...Array.from(new Set([...codes, selected].filter((code): code is string => !!code && /^[a-z]{2,3}$/i.test(code) && code !== 'auto')))
+      .map(value => ({ value, label: labels.of(value) || value })),
+  ]
+}
 export function isPrivateModel(metadata?:Record<string,unknown>){
   const caps=metadata?.capabilities as Record<string,unknown>|undefined
   return metadata?.privacy==='private'||caps?.supportsTeeAttestation===true||caps?.supportsE2EE===true
