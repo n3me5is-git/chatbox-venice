@@ -147,6 +147,9 @@ try{
  const addImage = async (red) => evaluate('(async()=>{const canvas=document.createElement("canvas");canvas.width=16;canvas.height=16;const ctx=canvas.getContext("2d");ctx.fillStyle="rgb("+'
    + red + '+",0,0)";ctx.fillRect(0,0,16,16);const png=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));const transfer=new DataTransfer();transfer.items.add(new File([png],"ref-"+'
    + red + '+".png",{type:"image/png"}));const input=document.querySelector(\'input[type="file"][accept="image/*"]\');input.files=transfer.files;input.dispatchEvent(new Event("change",{bubbles:true}));})()')
+ const displaySize = adb('shell', 'wm', 'size').match(/(?:Override|Physical) size: (\d+)x(\d+)/g)?.at(-1)?.match(/(\d+)x(\d+)$/)
+ assert.ok(displaySize, 'Android display size is unavailable')
+ const [, displayWidth, displayHeight] = displaySize.map(Number)
  for (const [route, label] of [['/image-creator', 'creator'], ['/venice', 'studio']]) {
    await evaluate('location.hash=' + JSON.stringify(route))
    await wait(() => evaluate('!!(' + imageModelButton + ')'), 'Image composer did not open on Android')
@@ -157,16 +160,13 @@ try{
    await wait(async () => await chosenImageModel() === 'Fixture Image', 'The Android composer did not select the image model')
    await click('Aggiungi prompt negativo')
    await wait(() => evaluate('[...document.querySelectorAll("label")].some(e=>e.textContent==="Elementi da evitare")'), 'Negative prompt did not expand')
-   const scroll = "document.querySelector('[data-image-creator-scroll] .mantine-ScrollArea-viewport')"
+   const scroll = "document.querySelector('[data-image-creator-scroll]')"
    await wait(() => evaluate(`(${scroll})?.scrollHeight > (${scroll})?.clientHeight`), 'Expanded image controls did not have a scrollable viewport')
    await evaluate(`(${scroll}).scrollTop = 0`)
    const beforeScroll = await evaluate(`(${imageModelButton}).getBoundingClientRect().top`)
-   const swipe = await evaluate(`(() => { const r = (${scroll}).getBoundingClientRect(); return { x: r.right - 12, top: r.top + r.height * .25, bottom: r.top + r.height * .85 } })()`)
-   await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: swipe.x, y: swipe.bottom }] })
-   for (let step = 1; step <= 8; step++) {
-     await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: swipe.x, y: swipe.bottom + (swipe.top - swipe.bottom) * step / 8 }] })
-   }
-   await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+   // Dispatch through Android so the WebView receives a timed gesture through the real touch pipeline.
+   const x = String(Math.round(displayWidth * .85))
+   adb('shell', 'input', 'swipe', x, String(Math.round(displayHeight * .8)), x, String(Math.round(displayHeight * .45)), '460')
    await wait(() => evaluate(`(${scroll}).scrollTop > 0`), 'A vertical swipe did not move the image content')
    assert.equal(await evaluate(`(${imageModelButton}).getBoundingClientRect().top`), beforeScroll, 'The model selector moved with the form')
    await addImage(120)

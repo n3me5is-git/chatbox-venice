@@ -661,11 +661,12 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
           {isSmallScreen ? (
             <>
               {toolbar}
-              <ScrollArea flex={1} mih={0} type="auto" scrollbars="y" data-image-creator-scroll>
+              <Box flex={1} mih={0} data-image-creator-scroll
+                style={{ overflowY: 'auto', overscrollBehaviorY: 'contain', touchAction: 'pan-y' }}>
                 {currentRecord && results}
                 {composer}
                 {!currentRecord && results}
-              </ScrollArea>
+              </Box>
             </>
           ) : (
             <>
