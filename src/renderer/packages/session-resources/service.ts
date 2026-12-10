@@ -102,6 +102,8 @@ export async function listSessionResources(id:string,signal?:AbortSignal){
   return {items:unique,truncated,directories:index.directories||[],options:{
     toolsEnabled:index.toolsEnabled!==false,
     pythonEnabled:!!index.pythonEnabled,
+    ...(index.pythonPackageDownloads === true ? { pythonPackageDownloads: true } : {}),
+    ...(index.sandboxNetwork === true ? { sandboxNetwork: true } : {}),
     ...(index.mediaEnabled ? {mediaEnabled:true} : {}),
   }}
 }

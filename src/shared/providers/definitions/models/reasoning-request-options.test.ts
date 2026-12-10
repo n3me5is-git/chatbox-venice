@@ -5,6 +5,7 @@ import { type Message, ModelProviderEnum, type ProviderModelInfo } from '@shared
 import type { ModelDependencies } from '@shared/types/adapters'
 import { getReasoningControlLevel, getReasoningControlOptions, getReasoningProviderOptions, resolveReasoningReplayPolicy } from '@shared/utils/reasoning-control'
 import { mergeCompatibleModelMetadata } from '@shared/models/utils/compatible-reasoning'
+import { manualImageModelToOption, supportsImageReferenceInput } from '@chatbox/core/application/image-generation'
 import type { SentryScope } from '@shared/utils/sentry_adapter'
 import { generateText } from 'ai'
 import { describe, expect, it, vi } from 'vitest'
@@ -190,6 +191,42 @@ describe('reasoning request options', () => {
     expect(getReasoningControlOptions(providerId, { ...refreshed, reasoningEffortOverride: undefined }).map(option => option.level))
       .toEqual(['default', 'off', 'catalog:ultra'])
     expect(mergeCompatibleModelMetadata({ modelId: embedding.modelId, type: 'chat' }, embedding).type).toBe('embedding')
+  })
+
+  it('refreshes existing image models and sends supported inputs to the multipart edit endpoint', async () => {
+    const dependencies = createDependencies()
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='
+    const image = { imageUrl: 'data:image/png;base64,' + pixel }
+    const catalog = [
+      { id: 'single', type: 'image', endpoints: ['/v1/images/edits'], image_generation: { edit_modes: ['img2img', 'mask'], max_reference_images: 0 } },
+      { id: 'multiple', type: 'image', image_generation: { edit_modes: ['img2img', 'reference'], max_reference_images: 4, sizes_by_aspect_ratio: { '3:2': '960x640' } } },
+      { id: 'mask-only', type: 'image', endpoints: ['/v1/images/edits'], image_generation: { edit_modes: ['mask'] } },
+    ]
+    vi.mocked(dependencies.request.apiRequest).mockImplementation(async request => {
+      if (request.method === 'GET') return Response.json({ data: catalog })
+      expect(request.url).toBe('http://127.0.0.1:8780/v1/images/edits')
+      expect(request.headers).toMatchObject({ authorization: 'Bearer test-local' })
+      const body = request.body as FormData
+      expect(body.get('model')).toBe('multiple')
+      expect(body.get('size')).toBe('960x640')
+      expect(body.getAll('image[]')).toHaveLength(2)
+      expect(body.getAll('image[]').map(item => item instanceof Blob && item.type)).toEqual(['image/png', 'image/png'])
+      return Response.json({ data: [{ b64_json: pixel }] })
+    })
+    const options = { apiHost: 'http://127.0.0.1:8780/v1', apiPath: '/chat/completions', apiKey: 'test-local' }
+    const [single, multiple, maskOnly] = await new CustomOpenAI({ ...options, model: { modelId: 'multiple' } }, dependencies).listModels()
+    const saved = mergeCompatibleModelMetadata({ modelId: 'multiple', nickname: 'My local model', type: 'image' }, multiple)
+    const option = manualImageModelToOption(saved)
+    expect(option.displayName).toBe('My local model')
+    expect(option.capabilities).toEqual({ aspectRatio: { values: ['3:2'] }, inputReferences: { min: 0, max: 4 } })
+    expect(supportsImageReferenceInput({ provider: 'local', modelId: saved.modelId }, option.capabilities, option.vendorMetadata)).toBe(true)
+    expect(manualImageModelToOption(single).capabilities?.inputReferences?.max).toBe(1)
+    expect(manualImageModelToOption(maskOnly).capabilities?.inputReferences).toBeFalsy()
+    const imageModel = new CustomOpenAI({ ...options, model: saved }, dependencies)
+    await expect(imageModel.paint({ prompt: 'Test edit', num: 1, aspectRatio: '3:2', images: [image, image] })).resolves.toEqual([image.imageUrl])
+    await expect(new CustomOpenAI({ ...options, model: single }, dependencies)
+      .paint({ prompt: 'Too many images', num: 1, images: [image, image] })).rejects.toThrow('number of input images')
+    expect(dependencies.request.apiRequest).toHaveBeenCalledTimes(2)
   })
 
   it('sends an extended catalog level in the Responses wire format', async () => {

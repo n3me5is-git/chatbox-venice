@@ -1,9 +1,10 @@
 import { subscribeMobileExecutionAvailability } from '@/native/generation-background'
-import { buildExecutionHtml } from '@shared/mobile-work/execution-html'
+import { buildExecutionHtml, EXECUTION_MESSAGE_CHANNEL } from '@shared/mobile-work/execution-html'
 import { workerSource } from '@shared/mobile-work/generated/worker-source'
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { receiveExecutionMessage } from './execution-message'
 import { capacitorExecution } from './execution-service'
+import { createSandboxNetworkBridge } from '@/packages/session-resources/sandbox-network'
 
 export default function MobileExecutionHost() {
   const job = useSyncExternalStore(
@@ -31,10 +32,21 @@ export default function MobileExecutionHost() {
 
   useEffect(() => {
     if (!job || !page) return
-    const receive = (event: MessageEvent) =>
+    const network = createSandboxNetworkBridge(job.context?.networkSessionId, networkReply =>
+      frame.current?.contentWindow?.postMessage({ id: job.id, token: page.token, networkReply }, '*'))
+    const receive = (event: MessageEvent) => {
+      if (event.source === frame.current?.contentWindow && event.origin === 'null' && event.data?.networkRequest &&
+          event.data.channel === EXECUTION_MESSAGE_CHANNEL && event.data.token === page.token && event.data.id === job.id) {
+        network.receive(event.data.networkRequest)
+        return
+      }
       receiveExecutionMessage(event, frame.current?.contentWindow ?? null, job.id, page.token, capacitorExecution)
+    }
     window.addEventListener('message', receive)
-    return () => window.removeEventListener('message', receive)
+    return () => {
+      network.close()
+      window.removeEventListener('message', receive)
+    }
   }, [job, page])
 
   if (!job || !page) return null

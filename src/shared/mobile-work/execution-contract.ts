@@ -10,6 +10,13 @@ console.log('Saved output/result.json');`
 export const QUICKJS_CODE_INPUT =
   'JavaScript async function body for QuickJS. Use await files.readText/writeText for file I/O. No require, import/export, process, Buffer, Node.js packages or browser APIs.'
 
+export function quickJsEnvironment(network: boolean) {
+  if (!network) return QUICKJS_ENVIRONMENT
+  return QUICKJS_ENVIRONMENT.replace('Python, network and browser APIs', 'Python and browser APIs')
+    .replace(', fetch, window', ', window') +
+    ' This session enables HTTP using await fetch(url, { method, headers, body }). The body is a string. Read response.status, response.ok, or await response.text(), json(), arrayBuffer() or base64(). Maximum eight requests and 4 MB per response.'
+}
+
 export function explainQuickJSError(error: string | undefined): string | undefined {
   if (!error) return error
   const missing =

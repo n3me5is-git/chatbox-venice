@@ -12,6 +12,21 @@ async function read(name:string){return request((await db()).transaction('assets
 async function write(name:string,bytes:Uint8Array){const tx=(await db()).transaction('assets','readwrite');const done=new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error)});tx.objectStore('assets').put(bytes,PYTHON_RUNTIME_VERSION+'/'+name);await done}
 async function selected(){return await request((await db()).transaction('settings').objectStore('settings').get('packages')) as string[]|undefined??[]}
 async function setSelected(names:string[]){await request((await db()).transaction('settings','readwrite').objectStore('settings').put(names,'packages'))}
+let cacheUpdate = Promise.resolve()
+function updateCache<T>(action: () => Promise<T>): Promise<T> {
+  const task = cacheUpdate.then(async () => navigator.locks
+    ? navigator.locks.request('chatbox-optional-python-cache', action)
+    : action())
+  cacheUpdate = task.then(() => undefined, () => undefined)
+  return task
+}
+
+async function verifiedLock(): Promise<PythonLock> {
+  const bytes = await read('pyodide-lock.json')
+  if (!bytes) throw new Error('Download the optional Python runtime first')
+  await verifyPythonAsset(bytes, PYTHON_CORE_ASSETS['pyodide-lock.json'])
+  return JSON.parse(new TextDecoder().decode(bytes))
+}
 async function fetchVerified(name:string,expected:{sha256:string;bytes?:number},signal:AbortSignal,fetcher:typeof fetch){
   let bytes=await read(name)
   if(bytes){try{await verifyPythonAsset(bytes,expected);return bytes}catch{bytes=undefined}}
@@ -28,14 +43,62 @@ export async function pythonRuntimeStatus(){
   if(ready){const lock=JSON.parse(new TextDecoder().decode((await read('pyodide-lock.json'))!)) as PythonLock;for(const item of pythonPackagePlan(lock,packages)){const asset=await read(item.file_name);if(!asset)ready=false;else bytes+=asset.length}}
   return {ready,bytes,packages}
 }
-/** Explicit human action only; execution never calls this downloader. */
-export async function installPythonRuntime(names:string[],signal:AbortSignal,progress:(name:string)=>void=()=>{},fetcher:typeof fetch=fetch){
-  for(const [name,expected]of Object.entries(PYTHON_CORE_ASSETS)){progress(name);await fetchVerified(name,expected,signal,fetcher)}
-  const lock=JSON.parse(new TextDecoder().decode((await read('pyodide-lock.json'))!)) as PythonLock
-  const plan=pythonPackagePlan(lock,names);let total=Object.values(PYTHON_CORE_ASSETS).reduce((sum,item)=>sum+item.bytes,0)
-  for(const item of plan){progress(item.name);const asset=await fetchVerified(item.file_name,{sha256:item.sha256},signal,fetcher);total+=asset.length;if(total>160*1024*1024)throw new Error('Python runtime storage limit reached')}
-  await setSelected(names);await navigator.storage?.persist?.().catch(()=>false)
+async function installPackages(lock: PythonLock, names: string[], signal: AbortSignal, progress: (name: string) => void, fetcher: typeof fetch, assertEnabled?: () => Promise<void>) {
+  const plan = pythonPackagePlan(lock, names)
+  let total = Object.values(PYTHON_CORE_ASSETS).reduce((sum, item) => sum + item.bytes, 0)
+  const limit = 160 * 1024 * 1024
+  for (const item of plan) {
+    signal.throwIfAborted()
+    await assertEnabled?.()
+    progress(item.name)
+    const asset = await fetchVerified(item.file_name, { sha256: item.sha256 }, signal, fetcher)
+    total += asset.length
+    if (total > limit) throw new Error('Python runtime storage limit reached')
+  }
+  await assertEnabled?.()
+  signal.throwIfAborted()
+  await setSelected(names)
   return pythonRuntimeStatus()
+}
+
+export function installPythonRuntime(names:string[],signal:AbortSignal,progress:(name:string)=>void=()=>{},fetcher:typeof fetch=fetch){
+  return updateCache(async () => {
+    signal.throwIfAborted()
+    for (const [name, expected] of Object.entries(PYTHON_CORE_ASSETS)) {
+      progress(name)
+      await fetchVerified(name, expected, signal, fetcher)
+    }
+    const status = await installPackages(await verifiedLock(), names, signal, progress, fetcher)
+    await navigator.storage?.persist?.().catch(() => false)
+    return status
+  })
+}
+
+export async function listPythonPackages(query = '') {
+  const lock = await verifiedLock()
+  const installed = await selected()
+  const needle = query.trim().toLowerCase()
+  const matches = Object.entries(lock.packages).filter(([id, item]) =>
+    [id, item.name, ...(item.imports ?? [])].some(name => name.toLowerCase().includes(needle)))
+  return {
+    installed,
+    total: matches.length,
+    packages: matches.slice(0, 40).map(([id, item]) => ({ id, version: item.version, imports: item.imports ?? [] })),
+  }
+}
+
+/** Add packages for a consenting session without removing packages already installed on this device. */
+export function addPythonPackages(names: string[], signal: AbortSignal, assertEnabled: () => Promise<void>) {
+  return updateCache(async () => {
+    signal.throwIfAborted()
+    await assertEnabled()
+    const lock = await verifiedLock()
+    const installed = await selected()
+    const known = pythonPackagePlan(lock, installed)
+    const additions = names.map(name => name.trim().toLowerCase().replace(/[-_.]+/g, '-'))
+      .filter(name => !known.some(item => item.name.toLowerCase().replace(/[-_.]+/g, '-') === name))
+    return installPackages(lock, Array.from(new Set([...installed, ...additions])), signal, () => {}, fetch, assertEnabled)
+  })
 }
 export async function cachedPythonRuntime(){
   const assets:Record<string,Uint8Array>={},names=await selected()
@@ -44,7 +107,9 @@ export async function cachedPythonRuntime(){
   for(const item of pythonPackagePlan(lock,names)){const bytes=await read(item.file_name);if(!bytes)throw new Error('Download the selected Python packages first');await verifyPythonAsset(bytes,{sha256:item.sha256});assets[item.file_name]=bytes}
   return {assets,packages:names,lock}
 }
-export async function clearPythonRuntime(){
-  const tx=(await db()).transaction(['assets','settings'],'readwrite'),done=new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error)})
-  tx.objectStore('assets').clear();tx.objectStore('settings').clear();await done
+export function clearPythonRuntime(){
+  return updateCache(async () => {
+    const tx=(await db()).transaction(['assets','settings'],'readwrite'),done=new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error)})
+    tx.objectStore('assets').clear();tx.objectStore('settings').clear();await done
+  })
 }

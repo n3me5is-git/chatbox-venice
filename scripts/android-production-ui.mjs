@@ -150,12 +150,25 @@ try{
  for (const [route, label] of [['/image-creator', 'creator'], ['/venice', 'studio']]) {
    await evaluate('location.hash=' + JSON.stringify(route))
    await wait(() => evaluate('!!(' + imageModelButton + ')'), 'Image composer did not open on Android')
+   await waitForVisible(imageModelButton, 'The Android model picker was clipped before scrolling')
    await clickExpression(imageModelButton)
    await wait(() => evaluate('(' + imageModelList + ')?.textContent.includes("Fixture Image")'), 'Synthetic image catalog did not load')
    await clickExpression('[...(' + imageModelList + ').querySelectorAll("button")].find(e=>[...e.querySelectorAll("p")].some(p=>p.textContent==="Fixture Image"))')
    await wait(async () => await chosenImageModel() === 'Fixture Image', 'The Android composer did not select the image model')
    await click('Aggiungi prompt negativo')
    await wait(() => evaluate('[...document.querySelectorAll("label")].some(e=>e.textContent==="Elementi da evitare")'), 'Negative prompt did not expand')
+   const scroll = "document.querySelector('[data-image-creator-scroll] .mantine-ScrollArea-viewport')"
+   await wait(() => evaluate(`(${scroll})?.scrollHeight > (${scroll})?.clientHeight`), 'Expanded image controls did not have a scrollable viewport')
+   await evaluate(`(${scroll}).scrollTop = 0`)
+   const beforeScroll = await evaluate(`(${imageModelButton}).getBoundingClientRect().top`)
+   const swipe = await evaluate(`(() => { const r = (${scroll}).getBoundingClientRect(); return { x: r.right - 12, top: r.top + r.height * .25, bottom: r.top + r.height * .85 } })()`)
+   await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: swipe.x, y: swipe.bottom }] })
+   for (let step = 1; step <= 8; step++) {
+     await cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: swipe.x, y: swipe.bottom + (swipe.top - swipe.bottom) * step / 8 }] })
+   }
+   await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+   await wait(() => evaluate(`(${scroll}).scrollTop > 0`), 'A vertical swipe did not move the image content')
+   assert.equal(await evaluate(`(${imageModelButton}).getBoundingClientRect().top`), beforeScroll, 'The model selector moved with the form')
    await addImage(120)
    await wait(async () => await chosenImageModel() === 'Fixture Image Edit', 'Same-family edit variant was not selected in Android')
    assert.equal(await evaluate('document.body.innerText.includes("Conferma un modello immagine compatibile")'), false)

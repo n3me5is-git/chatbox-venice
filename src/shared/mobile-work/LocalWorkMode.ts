@@ -12,6 +12,7 @@ import {
   QUICKJS_ENVIRONMENT,
   QUICKJS_EXAMPLE,
   QUICKJS_FILES,
+  quickJsEnvironment,
 } from './execution-contract'
 import { buildLocalFilesystemTools } from './filesystem-tools'
 import type { MobileExecutionService } from './MobileExecutionService'
@@ -33,6 +34,7 @@ export interface WorkModeContext {
   modelName: string
   modelIdentity?: string
   signal: AbortSignal
+  sandboxNetwork?: boolean
 }
 
 const loadSkillInput = z.object({ name: z.string().min(1).max(64).describe('The name of the skill to load') }).strict()
@@ -157,12 +159,13 @@ export class LocalWorkMode<W extends LocalWorkspacePort> {
         },
       }),
       code_execution: tool({
-        description: `${QUICKJS_ENVIRONMENT}\n${QUICKJS_FILES}\n${QUICKJS_EXAMPLE}\nLoad the relevant document skill before using docs helpers.`,
+        description: `${quickJsEnvironment(context.sandboxNetwork === true)}\n${QUICKJS_FILES}\n${QUICKJS_EXAMPLE}\nLoad the relevant document skill before using docs helpers.`,
         inputSchema: z.object({ code: z.string().max(100_000).describe(QUICKJS_CODE_INPUT) }),
         execute: async ({ code }, options) => {
           const signal = options.abortSignal ?? context.signal
           const files = await this.workspace.snapshot(context.sessionId)
-          const result = await this.execution.execute(code, files, signal, undefined, context.skillPreferences)
+          const permission = context.sandboxNetwork === true ? { networkSessionId: context.sessionId } : undefined
+          const result = await this.execution.execute(code, files, signal, undefined, context.skillPreferences, permission)
           throwIfWorkAborted(signal)
           if (!result.error) await this.workspace.commit(context.sessionId, result.files, signal)
           return {

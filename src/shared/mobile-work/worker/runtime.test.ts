@@ -4,6 +4,22 @@ import { checkSpreadsheetArchive } from './documents'
 import { decodeBase64, encodeBase64 } from './files'
 import { runRequest } from './runtime'
 
+it('runs fetch in QuickJS only with a broker and supports text, JSON and binary responses', async () => {
+  const code = `const response = await fetch('https://example.test/data');
+    console.log(response.status, (await response.json()).value, new Uint8Array(await response.arrayBuffer())[0]);`
+  const request = { id: 'net', files: {}, code }
+  const blocked = await runRequest(request)
+  expect(blocked.result.error).toMatch(/fetch.*not defined/)
+  const input: unknown[] = []
+  const result = await runRequest(request, async value => {
+    input.push(value)
+    return { status: 200, content_type: 'application/json', body_base64: btoa('{"value":7}') }
+  })
+  expect(input).toEqual([{ url: 'https://example.test/data', method: 'GET', body: '', headers: '{}' }])
+  expect(result.result).toMatchObject({ stdout: '200 7 123\n' })
+  expect(result.result.error).toBeUndefined()
+})
+
 describe('local work mode worker', () => {
   it('decodes multi-megabyte file data without recursive validation', () => {
     const bytes = new Uint8Array(8 * 1024 * 1024)

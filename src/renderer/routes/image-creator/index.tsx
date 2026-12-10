@@ -213,7 +213,14 @@ function InputToolbar({
    Main Page Component
    ============================================ */
 
-function ImageCreatorEmbeddedFrame({ children, right }: { children: React.ReactNode; title?: React.ReactNode; right?: React.ReactNode }) { return <Stack gap="sm" h="100%" mih={0}><Group justify="end">{right}</Group>{children}</Stack> }
+function ImageCreatorEmbeddedFrame({ children, right }: { children: React.ReactNode; title?: React.ReactNode; right?: React.ReactNode }) {
+  return (
+    <Stack gap="sm" h="100%" mih={0}>
+      <Group justify="end" style={{ flexShrink: 0 }}>{right}</Group>
+      {children}
+    </Stack>
+  )
+}
 export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onlyVenice?: boolean; embedded?: boolean } = {}) {
   const { t } = useTranslation()
   const isSmallScreen = useIsSmallScreen()
@@ -449,14 +456,8 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
     </UnstyledButton>
   )
 
-  return (
-    <Frame title={t('Image Creator')} right={headerRight}>
-      <Flex flex={1} mih={0} h="100%" className="overflow-hidden relative">
-        {/* Main Content Area */}
-        <Flex direction="column" flex={1} mih={0} miw={0} h="100%" className="overflow-hidden relative">
-          {/* Results Area */}
-          <ScrollArea flex={1} mih={160} type="auto" offsetScrollbars={!isSmallScreen}>
-            <Box maw={900} mx="auto" py="xl" px="md" className="min-h-full">
+  const results = (
+            <Box maw={900} mx="auto" py="xl" px="md">
               {!currentRecord && <EmptyState onPromptSelect={handleQuickPromptSubmit} />}
 
               {currentRecord && (
@@ -516,11 +517,12 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
                 </Stack></ProtectedPreviewGate>
               )}
             </Box>
-          </ScrollArea>
+  )
 
-          {/* Input Area */}
-          <Box px="sm" py="xs" style={{ flexShrink: 0 }}>
-            <Box style={{ maxHeight: isSmallScreen ? '42dvh' : '48dvh', overflowY: 'auto', overscrollBehavior: 'contain', touchAction: 'pan-y' }}>
+  const composer = (
+            <Box px="sm" py="xs" style={isSmallScreen ? undefined : {
+              maxHeight: '48dvh', overflowY: 'auto', overscrollBehavior: 'contain',
+            }}>
               <Stack gap="sm" maw={800} mx="auto">
                 {!currentRecord && welcomeCardMode !== 'none' && (
                   <ChatboxWelcomeCard mode={welcomeCardMode} pageName={JK_PAGE_NAMES.IMAGE_PAGE} />
@@ -611,7 +613,7 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
                       </ActionIcon>
                     </Flex>
 
-                    {selectedProvider === ModelProviderEnum.Venice && <VeniceBalance />}
+                    {selectedProvider === ModelProviderEnum.Venice && !embedded && <VeniceBalance />}
                     {selectedProvider === ModelProviderEnum.OpenAISubscription && <><ChatGPTAllowance compact /><Text size="xs" c="dimmed">{ft('ChatGPT Images lets the subscription backend choose the image model. Add a custom image model and select its endpoint to request a specific model ID.')}</Text></>}
                     <Button size="xs" variant="subtle" onClick={()=>setImageSettingsOpen(true)}>{ft('Image settings')}</Button>
                     {selectedProvider===ModelProviderEnum.Venice&&<><VeniceNegativePrompt model={selectedOption}/><VeniceTransparentBackground model={selectedOption} /></>}
@@ -633,7 +635,10 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
                 </Text>
               </Stack>
             </Box>
-            <Box maw={800} mx="auto" pt={4}>
+  )
+
+  const toolbar = (
+            <Box maw={800} w="100%" mx="auto" px="sm" pt={4} style={{ flexShrink: 0 }}>
               <InputToolbar
                 isSmallScreen={isSmallScreen}
                 modelGroups={selectableGroups}
@@ -647,7 +652,28 @@ export function ImageCreatorPage({ onlyVenice = false, embedded = false }: { onl
                 onNewCreation={handleNewCreation}
               />
             </Box>
-          </Box>
+  )
+
+  return (
+    <Frame title={t('Image Creator')} right={headerRight}>
+      <Flex flex={1} mih={0} h={embedded ? undefined : '100%'} className="overflow-hidden relative">
+        <Flex direction="column" flex={1} mih={0} miw={0}>
+          {isSmallScreen ? (
+            <>
+              {toolbar}
+              <ScrollArea flex={1} mih={0} type="auto" scrollbars="y" data-image-creator-scroll>
+                {currentRecord && results}
+                {composer}
+                {!currentRecord && results}
+              </ScrollArea>
+            </>
+          ) : (
+            <>
+              <ScrollArea flex={1} mih={0} type="auto" offsetScrollbars scrollbars="y">{results}</ScrollArea>
+              <Box style={{ flexShrink: 0 }}>{composer}</Box>
+              {toolbar}
+            </>
+          )}
         </Flex>
 
         <HistoryPanel

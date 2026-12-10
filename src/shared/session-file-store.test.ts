@@ -30,6 +30,10 @@ describe('persistent session files',()=>{
     const f=fixture();await f.store.write('one','report.md',new Uint8Array([1]));await f.store.deliver('one','report.md')
     expect((await f.store.list('one'))[0].deliverable).toBe(true);expect((await f.store.index('one')).pythonEnabled).toBeUndefined()
     await f.store.python('one',true);expect((await f.store.index('one')).pythonEnabled).toBe(true);expect((await f.store.index('two')).pythonEnabled).toBeUndefined()
+    await Promise.all([f.store.sandboxAccess('one','packages',true), f.store.sandboxAccess('one','network',true)])
+    await f.store.sandboxAccess('one','packages',false)
+    expect(await f.store.index('one')).toMatchObject({ pythonEnabled:true, pythonPackageDownloads:false, sandboxNetwork:true })
+    expect((await f.store.index('two')).sandboxNetwork).toBeUndefined()
   })
 })
 

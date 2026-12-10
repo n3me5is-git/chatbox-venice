@@ -11,7 +11,7 @@ export function resolveReferenceSelection(groups: ImageModelGroup[], preferred: 
 
   const compatibleGroups = groups.map(group => ({
     ...group,
-    models: group.models.filter(option => supportsImageReferenceInput({ provider: group.providerId, modelId: option.modelId }, option.capabilities)
+    models: group.models.filter(option => supportsImageReferenceInput({ provider: group.providerId, modelId: option.modelId }, option.capabilities, option.vendorMetadata)
       && (!option.capabilities || acceptsImageReferences(option, count))),
   })).filter(group => group.models.length > 0)
   const provider = compatibleGroups.find(group => group.providerId === preferred?.provider)

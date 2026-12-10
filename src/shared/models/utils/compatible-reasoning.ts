@@ -1,4 +1,5 @@
 import type { ProviderModelInfo, ProviderOptions } from '../../types'
+import { compatibleImageSettings } from './compatible-image-catalog'
 
 /** Custom OpenAI-compatible servers may enumerate what they accept in /models. */
 export function parseReasoningEfforts(input: unknown): string[] | undefined {
@@ -35,10 +36,17 @@ export function mergeCompatibleModelMetadata(saved: ProviderModelInfo, remote: P
     !saved.capabilities?.includes(capability)) ?? []
   const type = remote.vendorMetadata?.compatibleModelType === true ? remote.type : saved.type
   if (remote.vendorMetadata?.compatibleModelType === true) vendorMetadata.compatibleModelType = true
+  const image = compatibleImageSettings(remote)
+  let imageChanged = false
+  if (remote.vendorMetadata?.compatibleModelType === true) {
+    imageChanged = JSON.stringify(image) !== JSON.stringify(vendorMetadata.compatibleImage)
+    if (image) vendorMetadata.compatibleImage = image
+    else delete vendorMetadata.compatibleImage
+  }
   const updated = detected === undefined || existing === undefined
     ? detected !== existing
     : detected.length !== existing.length || detected.some((effort, index) => effort !== existing[index])
-  if (!updated && !added.length && type === saved.type) return saved
+  if (!updated && !added.length && type === saved.type && !imageChanged) return saved
   return {
     ...saved, type, vendorMetadata: Object.keys(vendorMetadata).length ? vendorMetadata : undefined,
     capabilities: added.length ? [...(saved.capabilities ?? []), ...added] : saved.capabilities,

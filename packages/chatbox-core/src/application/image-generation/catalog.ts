@@ -1,4 +1,5 @@
 import { isUsingOAuth, mergeSharedOAuthProviderSettings } from '@shared/oauth'
+import { compatibleImageCapabilities } from '@shared/models/utils/compatible-image-catalog'
 import type { PlatformType } from '@shared/platform'
 import { getRatioOptionsForModel } from '@shared/providers/definitions/image-models'
 import { privacyAllowed } from '@shared/providers/definitions/models/venice/privacy'
@@ -56,11 +57,13 @@ export interface ImageModelGroup {
 export type RemoteImageModels = Partial<Record<ModelProviderEnum, readonly ImageModelOption[]>>
 
 export function manualImageModelToOption(model: ProviderModelInfo & { description?: string }): ImageModelOption {
+  const capabilities = compatibleImageCapabilities(model)
   return {
     modelId: model.modelId,
     displayName: model.nickname || model.modelId,
     ...(model.description ? { description: model.description } : {}),
     ...(model.vendorMetadata ? { vendorMetadata: model.vendorMetadata } : {}),
+    ...(capabilities ? { capabilities } : {}),
   }
 }
 
@@ -197,7 +200,8 @@ export function resolveImageModelSelection(
 /** Only providers with an implemented reference-image request protocol can expose the upload action. */
 export function supportsImageReferenceInput(
   model: ImageGenerationModel,
-  capabilities?: ImageModelCapabilities
+  capabilities?: ImageModelCapabilities,
+  vendorMetadata?: ProviderModelInfo['vendorMetadata']
 ): boolean {
   if (model.provider === ModelProviderEnum.ChatboxAI) {
     return (
@@ -205,7 +209,8 @@ export function supportsImageReferenceInput(
     )
   }
   return (
-    [ModelProviderEnum.OpenRouter, ModelProviderEnum.Venice, ModelProviderEnum.OpenAISubscription].includes(model.provider as ModelProviderEnum) &&
+    ([ModelProviderEnum.OpenRouter, ModelProviderEnum.Venice, ModelProviderEnum.OpenAISubscription].includes(model.provider as ModelProviderEnum) ||
+      Boolean(compatibleImageCapabilities({ vendorMetadata })?.inputReferences)) &&
     Boolean(capabilities?.inputReferences) &&
     capabilities?.inputReferences?.max !== 0
   )
