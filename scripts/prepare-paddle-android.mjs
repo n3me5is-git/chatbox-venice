@@ -1,4 +1,5 @@
-/** Build-runner only: bundle pinned native libraries; optional test weights. */
+/** Prepare the generated Android app and bundle its pinned OCR libraries. */
+import './configure-android-generation-background.mjs'
 import {readFile,mkdir,writeFile,copyFile} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import path from 'node:path'

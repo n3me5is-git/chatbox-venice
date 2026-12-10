@@ -1,5 +1,6 @@
 import type { HitlInput,HitlAnswer } from '@shared/collaboration'
 import {forkT as ft} from '@/i18n/fork'
+import { awaitGenerationInteraction } from '@/packages/generation-interaction'
 type Router=<T>(sessionId:string,requester:string,input:HitlInput,local:(signal:AbortSignal)=>Promise<T>,encode:(value:T)=>HitlAnswer,decode:(answer:HitlAnswer)=>T,signal?:AbortSignal)=>Promise<T>
 let router:Router|undefined,check:(sessionId:string)=>boolean=()=>false
 type ShareStatus={active:boolean;participants:number;pending:number}
@@ -15,9 +16,11 @@ export const isSharedChat=(sessionId:string)=>check(sessionId)
 export const routeSharedDecision:Router=async(id,requester,input,local,encode,decode,signal)=>{
   const checkLocal = async (localSignal: AbortSignal) => {
     const [{ installedVaultFor }, { default: platform }] = await Promise.all([import('@/packages/vault/runtime'), import('@/platform')])
-    if (await installedVaultFor(platform)?.projects?.isApplicationLocked()) throw Error(ft('Unlock Chatbox to respond to this request'))
-    localSignal.throwIfAborted()
-    return local(localSignal)
+    return awaitGenerationInteraction(async () => {
+      if (await installedVaultFor(platform)?.projects?.isApplicationLocked()) throw Error(ft('Unlock Chatbox to respond to this request'))
+      localSignal.throwIfAborted()
+      return local(localSignal)
+    }, localSignal)
   }
   return router ? router(id,requester,input,checkLocal,encode,decode,signal) : requester!=='owner' ? decode(null) : checkLocal(signal||new AbortController().signal)
 }

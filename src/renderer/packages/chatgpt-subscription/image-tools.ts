@@ -7,6 +7,7 @@ import { ChatImageApproval,type ChatImageChoice } from '@/components/collaborati
 import { settingsStore } from '@/stores/settingsStore'
 import { getImageGenerationService,startImageGeneration } from '@/stores/imageGenerationActions'
 import { queueImageTaskCompletion,queueImageTaskCompletionError } from '@/packages/chatbox-cli/image-task-follow-up'
+import { trackGenerationWork } from '@/packages/generation-work'
 import { routeSharedDecision,assertSharedTurn } from '@/packages/collaboration/bridge'
 import { installedVaultFor } from '@/packages/vault/runtime'
 import { listSessionResources,readSessionResource } from '@/packages/session-resources/service'
@@ -52,7 +53,7 @@ export function subscriptionChatImageTools(sessionId:string,requester='owner',tu
     for(const path of request.referencePaths||[]){const item=(await listSessionResources(sessionId,options.abortSignal)).items.find(file=>file.path===path);if(!item||!/^image\/(png|jpeg|webp)$/.test(item.mime))throw Error('Choose a PNG, JPEG or WebP reference from this session');const vault=installedVaultFor(platform);if(vault&&item.key&&!canShareAsset(await vault.projects.sessionScope(sessionId)||undefined,(await vault.assets.header(item.key))?.scope))throw Error('This creation is individually protected and cannot be shared with this chat');const {bytes}=await readSessionResource(sessionId,item);try{if(bytes.length>10*1024*1024)throw Error('References: PNG, JPEG or WebP, up to 10 MB');const value=b64(bytes).replaceAll('-','+').replaceAll('_','/');references.push('data:'+item.mime+';base64,'+value+'='.repeat((4-value.length%4)%4))}finally{bytes.fill(0)}}
     const access=installedVaultFor(platform)?.projects;await access?.assertSession(sessionId);assertSharedTurn(approvalSessionId,requester)
     const handle=await startImageGeneration({prompt:choice.prompt,model:{provider:ModelProviderEnum.OpenAISubscription,modelId:choice.modelId},imageGenerateNum:choice.count,aspectRatio:choice.aspectRatio,referenceImages:references,protection:await access?.sessionScope(sessionId)||undefined,source:{type:'chatbox_cli',sessionId,toolCallId:options.toolCallId}},{onRecordCreated:async record=>{await platform.setStoreValue(key,record.id);await platform.setStoreValue(turnKey,record.id)}})
-    void handle.completion.then(record=>{if(record)queueImageTaskCompletion(record,{sessionId,toolCallId:options.toolCallId},handle.startedAt)}).catch(error=>queueImageTaskCompletionError(handle.recordId,handle.startedAt,{sessionId,toolCallId:options.toolCallId},error))
+    void trackGenerationWork(handle.completion.then(record=>{if(record)queueImageTaskCompletion(record,{sessionId,toolCallId:options.toolCallId},handle.startedAt)}).catch(error=>queueImageTaskCompletionError(handle.recordId,handle.startedAt,{sessionId,toolCallId:options.toolCallId},error)))
     const record=await service.getRecord(handle.recordId);if(!record)throw Error('The accepted image request could not be read. Do not start another generation.');return result(record)
   })})}
 }

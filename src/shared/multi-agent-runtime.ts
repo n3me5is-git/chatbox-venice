@@ -31,6 +31,7 @@ export class MultiAgentRuntime {
   private inbox = new Map<string, string[]>()
   constructor(private readonly host: AgentHost) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
+  hasActiveWork = () => this.active.size > 0 || this.queue.length > 0 || this.pendingSpawns.size > 0 || this.pendingMessages.size > 0
   private notify() { for (const listener of this.listeners) listener() }
   async restore(runs: AgentRun[]) {
     for (const saved of runs) {
@@ -110,7 +111,7 @@ export class MultiAgentRuntime {
     await this.host.save(run)
     this.queue.push({ run, text: input.task }); this.notify(); void this.pump(caller.rootId)
     return run
-    } finally { const remaining = (this.pendingSpawns.get(caller.rootId) || 1) - 1; if (remaining) this.pendingSpawns.set(caller.rootId, remaining); else this.pendingSpawns.delete(caller.rootId) }
+    } finally { const remaining = (this.pendingSpawns.get(caller.rootId) || 1) - 1; if (remaining) this.pendingSpawns.set(caller.rootId, remaining); else this.pendingSpawns.delete(caller.rootId); this.notify() }
   }
   private async set(run: AgentRun, patch: Partial<AgentRun>) { Object.assign(run, patch, { updatedAt: Date.now() }); await this.host.save(run); this.notify() }
   private async pump(rootId: string) {
@@ -199,7 +200,7 @@ export class MultiAgentRuntime {
     }
     await this.set(run, { status: 'queued', queuedAt: Date.now(), error: undefined }); this.queue.push({ run, text }); void this.pump(run.rootId)
     return { id, status: 'queued' }
-    } finally { this.pendingMessages.delete(id) }
+    } finally { this.pendingMessages.delete(id); this.notify() }
   }
   private children(id: string) { return [...this.runs.values()].filter(run => run.parentId === id) }
   private isPending(run: AgentRun) { return ['queued', 'running', 'waiting'].includes(run.status) }

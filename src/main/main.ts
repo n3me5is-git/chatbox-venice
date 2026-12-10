@@ -1271,6 +1271,11 @@ ipcMain.handle('task-operation:set-active', (event, active: unknown) => {
   taskCloseProtected = active
 })
 
+ipcMain.handle('generation:set-background-active', (event, active: unknown) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame || typeof active !== 'boolean') return
+  event.sender.setBackgroundThrottling(!active)
+})
+
 ipcMain.handle('task-operation:finish-close', (event, confirmed: unknown) => {
   if (event.sender !== mainWindow?.webContents || typeof confirmed !== 'boolean') return
   const quit = taskQuitRequested

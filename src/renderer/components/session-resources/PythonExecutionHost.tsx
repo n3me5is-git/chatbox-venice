@@ -1,6 +1,5 @@
 import { useEffect,useMemo,useRef,useSyncExternalStore } from 'react'
-import { App } from '@capacitor/app'
-import { Capacitor } from '@capacitor/core'
+import { subscribeMobileExecutionAvailability } from '@/native/generation-background'
 import { PYTHON_MESSAGE_CHANNEL,buildPythonExecutionHtml } from '@shared/python-execution-html'
 import { loadPythonAssets,sessionPythonExecution } from '@/packages/session-resources/python-execution'
 export default function PythonExecutionHost(){
@@ -9,9 +8,9 @@ export default function PythonExecutionHost(){
   const page=useMemo(()=>job?{token:crypto.randomUUID(),id:job.id}:null,[job])
   const html=useMemo(()=>page?buildPythonExecutionHtml(page.id,page.token):'',[page])
   useEffect(()=>{
-    if(!Capacitor.isNativePlatform())return
-    const subscription=App.addListener('appStateChange',({isActive})=>sessionPythonExecution.setForeground(isActive))
-    return()=>{void subscription.then(listener=>listener.remove());sessionPythonExecution.setForeground(false)}
+    const unsubscribe=subscribeMobileExecutionAvailability(available=>sessionPythonExecution.setForeground(available))
+    if(!unsubscribe)return
+    return()=>{unsubscribe();sessionPythonExecution.setForeground(false)}
   },[])
   useEffect(()=>{
     if(!job||!page)return

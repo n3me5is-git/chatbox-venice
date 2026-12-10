@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { App } from '@capacitor/app'
-import { Capacitor } from '@capacitor/core'
+import { subscribeMobileExecutionAvailability } from '@/native/generation-background'
 import { SESSION_MEDIA_CHANNEL, buildSessionMediaFrame } from '@shared/session-media-frame'
 import { loadMediaRuntime } from '@/packages/session-resources/media-cache'
 import { sessionMediaExecution } from '@/packages/session-resources/media-execution'
@@ -14,15 +13,9 @@ export default function MediaExecutionHost() {
   const frame = useRef<HTMLIFrameElement>(null)
   const token = useMemo(() => (job ? crypto.randomUUID() : undefined), [job])
   const html = useMemo(() => (job && token ? buildSessionMediaFrame(job.id, token) : ''), [job, token])
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return
-    const listener = App.addListener('appStateChange', ({ isActive }) => {
-      if (!isActive) sessionMediaExecution.cancel()
-    })
-    return () => {
-      void listener.then((item) => item.remove())
-    }
-  }, [])
+  useEffect(() => subscribeMobileExecutionAvailability((available) => {
+    if (!available) sessionMediaExecution.cancel()
+  }), [])
   useLayoutEffect(() => {
     if (!job || !token) return
     let active = true,

@@ -24,6 +24,8 @@ import './static/index.css'
 import { initLogAtom, migrationProcessAtom } from './stores/atoms/utilAtoms'
 import { captureRendererDevLaunchOptions } from './utils/dev-launch'
 import { CHATBOX_BUILD_TARGET } from './variables'
+import { installGenerationBackground } from './native/generation-background'
+import { installDesktopGenerationBackground } from './packages/generation-work'
 
 const MobileExecutionHost = lazy(() => import('./packages/mobile-work-mode/MobileExecutionHost'))
 const PythonExecutionHost = lazy(() => import('./components/session-resources/PythonExecutionHost'))
@@ -114,6 +116,8 @@ void runRendererStartup({
     sessionStartupRecovery.promotePreviousAttempt()
     // 等待settings和onboarding初始化完成，避免闪屏
     await bootstrapRenderer(rendererApplication)
+    if (platform.type === 'mobile') installGenerationBackground()
+    else if (platform.type === 'desktop') installDesktopGenerationBackground()
     // Recover unpublished device transfers before their media or hidden rows can be browsed.
     await (await import('./packages/session-transfer/journal')).recoverSessionTransfers().catch(() => {})
     ;(await import('./packages/session-transfer/runtime')).initializeSessionTransfers()

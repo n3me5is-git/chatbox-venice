@@ -30,6 +30,7 @@ import { readVeniceFileDataUrl, veniceChatSources } from './chat-source'
 import { resolveRequestedVeniceImageModel } from './image-model-choice'
 import { prepareChatMediaInput } from './chat-media-input'
 import { buildVeniceWorkshopTools } from './workshop-tools'
+import { trackGenerationWork } from '@/packages/generation-work'
 const inFlight = new Map<string, Promise<unknown>>()
 const retryGate=new GenerationRetryGate()
 export function veniceChatTools(sessionId: string,turnId='external',requester='owner',decisionSessionId=sessionId,access:{forceApproval?:boolean;discover?:boolean;external?:boolean;readSessionSources?:boolean;appAutomatic?:boolean;keepOnAppLock?:boolean}={}) {
@@ -146,7 +147,9 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
         assertSharedTurn(decisionSessionId,requester)
         const handle = await startImageGeneration({ protection, prompt: choice.prompt, model: { provider: 'venice', modelId: choice.modelId, ...(choice.extraBody ? { extraBody: choice.extraBody } : {}) }, imageGenerateNum: choice.count, aspectRatio: choice.aspectRatio, referenceImages: choice.referenceImages, source: { type: 'chatbox_cli', sessionId, toolCallId } }, { keepOnAppLock: access.keepOnAppLock, onRecordCreated: async record => {await (await import('@/packages/local-mcp/temporary')).registerTemporaryMCPImage(record,choice.referenceImages);await platform.setStoreValue(`venice:image-call:${sessionId}:${toolCallId}`, record.id)} })
         if (access.external) void handle.completion.catch(()=>{})
-        else void handle.completion.then(record => { if (record) queueImageTaskCompletion(record, { sessionId, toolCallId }, handle.startedAt) }).catch(error => queueImageTaskCompletionError(handle.recordId, handle.startedAt, { sessionId, toolCallId }, error))
+        else void trackGenerationWork(handle.completion.then(record => {
+          if (record) return queueImageTaskCompletion(record, { sessionId, toolCallId }, handle.startedAt)
+        }).catch(error => queueImageTaskCompletionError(handle.recordId, handle.startedAt, { sessionId, toolCallId }, error)))
         return saved(toolCallId)
       })()
       inFlight.set(key, work); try { return await work } finally { inFlight.delete(key) }
@@ -193,7 +196,11 @@ export function veniceChatTools(sessionId: string,turnId='external',requester='o
         const before = veniceConfiguration()
         const message = ft('Raw requests bypass Studio and use standard HTTPS. Each request requires your approval and may incur charges.') + '\n' + veniceRawReview(input)
         await installedVaultFor(platform)?.projects.assertSession(sessionId)
-        const result = await NiceModal.show(VeniceMediaApproval, { message, sessionId, signal: abortSignal }) as MediaApprovalDecision
+        const result = await routeSharedDecision<MediaApprovalDecision>(
+          decisionSessionId, requester, { kind: 'confirm', title: 'Venice tool approval', detail: message },
+          signal => NiceModal.show(VeniceMediaApproval, { message, sessionId, signal }),
+          value => value.approved, value => ({ approved: value === true, mode: 'ask' }), abortSignal
+        )
         if (!result.approved) throw Error(ft('Direct Venice API request was not approved'))
         await installedVaultFor(platform)?.projects.assertSession(sessionId)
         assertSharedTurn(decisionSessionId, requester)

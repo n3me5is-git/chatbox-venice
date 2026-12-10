@@ -109,6 +109,14 @@ export class GenerationRuntimeStore {
       .map(([id]) => id)
   }
 
+  hasActiveWork(): boolean {
+    if (this.preparationLeases.size || this.unsettledStreamDrains.size) return true
+    for (const states of this.states.values()) {
+      for (const state of states.values()) if (state.phase !== 'paused') return true
+    }
+    return false
+  }
+
   getActiveMessageIds(sessionId: string): ReadonlySet<string> {
     return new Set(this.list(sessionId).map((runtime) => runtime.messageId))
   }
@@ -154,6 +162,7 @@ export class GenerationRuntimeStore {
       this.preparationLeases.set(sessionId, leases)
     }
     leases.add(lease)
+    if (leases.size === 1) this.notify()
     return lease
   }
 
@@ -372,10 +381,7 @@ export class GenerationRuntimeStore {
           cancel()
           return
         }
-        if (this.preparationLeases.size || this.unsettledStreamDrains.size) return
-        for (const states of this.states.values()) {
-          if ([...states.values()].some((state) => state.phase !== 'paused')) return
-        }
+        if (this.hasActiveWork()) return
         unsubscribe()
         signal?.removeEventListener('abort', cancel)
         resolve()

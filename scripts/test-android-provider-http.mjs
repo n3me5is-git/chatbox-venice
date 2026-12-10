@@ -37,6 +37,7 @@ if (mode === '--prepare') {
   assert.equal(adb('shell', 'getprop', 'ro.kernel.qemu'), '1', 'Use a disposable emulator')
   const seen = []
   const payload = Buffer.from([0, 1, 200, 255])
+  let backgroundResponse
   const server = createServer(async (req, res) => {
     let body = ''
     for await (const chunk of req) body += chunk
@@ -50,6 +51,12 @@ if (mode === '--prepare') {
       res.end('data: second\n\n')
     } else if (req.url === '/audio') {
       res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(payload)
+    } else if (req.url === '/background-stream') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.write('data: first\n\n')
+      backgroundResponse = res
+    } else if (req.url === '/background-completed') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}')
     } else if (req.url === '/redirect') {
       res.writeHead(307, { Location: `http://10.0.2.2:${port}/must-not-follow` }).end('redirect')
     } else {
@@ -150,6 +157,42 @@ if (mode === '--prepare') {
     assert.match((await send(`http://127.0.0.1:${port}/redirect`, 'POST', { stream: true })).error, /final API URL/)
     assert.ok(!seen.some(call => call.path === '/must-not-follow'), 'Native transport followed a redirect')
     assert.ok(!seen.some(call => call.path === '/v1/models' && call.authorization !== 'Bearer fixture'))
+    await evaluate(`(async () => {
+      const call = (method, options) => window.Capacitor.nativePromise('GenerationBackground', method, options)
+      await call('start', { title: 'Generation fixture', text: 'Working' })
+      window.backgroundProgress = { first: false, error: null }
+      void (async () => {
+        try {
+          const api = window.testProviderHttp
+          const response = await api.post(${local} + '/background-stream', {}, '{"stream":true}')
+          const reader = response.body.getReader()
+          const decoder = new TextDecoder()
+          const first = decoder.decode((await reader.read()).value)
+          window.backgroundProgress.first = first.includes('first')
+          let rest = ''
+          for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) rest += decoder.decode(chunk.value)
+          await api.post(${local} + '/background-completed', {}, JSON.stringify({ rest, hidden: document.hidden }))
+        } catch (error) {
+          window.backgroundProgress.error = error.message
+        } finally {
+          await call('stop', {})
+        }
+      })()
+      return true
+    })()`)
+    for (let i = 0; i < 80 && !await evaluate('window.backgroundProgress.first'); i++) await delay(100)
+    assert.equal(await evaluate('window.backgroundProgress.first'), true)
+    assert.match(adb('shell', 'dumpsys', 'activity', 'services', app), /GenerationBackgroundService/)
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+    await delay(1200)
+    backgroundResponse.end('data: second\n\n')
+    for (let i = 0; i < 120 && !seen.some(call => call.path === '/background-completed'); i++) await delay(100)
+    const completion = seen.filter(call => call.path === '/background-completed')
+    assert.equal(completion.length, 1, 'Android did not receive and process the final chunk while backgrounded')
+    assert.deepEqual(JSON.parse(completion[0].body), { rest: 'data: second\n\n', hidden: true })
+    for (let i = 0; i < 15 && adb('shell', 'dumpsys', 'activity', 'services', app).includes('GenerationBackgroundService'); i++) await delay(100)
+    assert.doesNotMatch(adb('shell', 'dumpsys', 'activity', 'services', app), /GenerationBackgroundService/)
+    adb('shell', 'am', 'start', '-n', app + '/.MainActivity')
     console.log('Android native HTTP passed: loopback, LAN, incremental SSE, multipart, binary, and blocked public/redirect targets.')
   } finally {
     socket?.close()
