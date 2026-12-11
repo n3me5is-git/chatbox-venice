@@ -53,7 +53,12 @@ export function VeniceModelSelect({ models, ...props }: Omit<SelectProps, 'data'
     style={{ flexShrink: 0 }} data-mantine-stop-propagation
     onMouseDown={event => event.preventDefault()} onPointerDown={event => event.stopPropagation()}
     onKeyDown={event => event.stopPropagation()}
-    onClick={event => { event.stopPropagation(); if (!mobile) close(); setDetail(model) }}
+    onClick={event => {
+      event.stopPropagation()
+      if (mobile && document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+      if (!mobile) close()
+      setDetail(model)
+    }}
   ><IconInfoCircle size={19} /></ActionIcon>
 
   return <>
@@ -69,7 +74,7 @@ export function VeniceModelSelect({ models, ...props }: Omit<SelectProps, 'data'
         return model ? <Group wrap="nowrap" w="100%"><VeniceModelOption model={model} />{info(model)}</Group> : option.label
       }}
     />
-    {mobile && <AdaptiveModal opened={opened} onClose={close} title={ft('Choose a model')} size="lg">
+    {mobile && <AdaptiveModal opened={opened} onClose={close} trapFocus={!detail} title={ft('Choose a model')} size="lg">
       <Stack gap="sm">
         <TextInput label={t('Search')} leftSection={<IconSearch size={16} />} value={search} onChange={event => setSearch(event.currentTarget.value)} />
         <Box role="listbox" aria-label={ft('Choose a model')} data-model-scroll="venice"

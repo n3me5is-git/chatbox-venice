@@ -1,5 +1,6 @@
 import { ActionIcon, Badge, Group, Stack, Text } from '@mantine/core'
 import { IconInfoCircle } from '@tabler/icons-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AdaptiveModal } from '../common/AdaptiveModal'
 import { VeniceModelDetails } from '../venice/VeniceModelInfo'
@@ -8,6 +9,7 @@ import { VeniceModelCost } from '../venice/VeniceModelCost'
 import { DetailCard } from './DetailCard'
 import type { DetailModel } from './types'
 import { forkT as ft } from '@/i18n/fork'
+import { MODEL_DETAILS_LAYER } from '@/theme/mantine-theme'
 
 /** Pinned inside the picker, never an additional mobile composer control. */
 export function SelectedModel({model,onDetails}:{model:DetailModel;onDetails:()=>void}) {
@@ -22,16 +24,26 @@ export function SelectedModel({model,onDetails}:{model:DetailModel;onDetails:()=
   </Group>
 }
 
-export function ModelDetailsModal({model,onClose,upgradeLink,onUpgradeClick}:{
+export function ModelDetailsModal({model,onClose,upgradeLink,onUpgradeClick,vendorOnly=false}:{
   model:DetailModel|null
   onClose:()=>void
   upgradeLink?:string
   onUpgradeClick?:()=>void
+  vendorOnly?:boolean
 }) {
   useTranslation()
-  const venice=model?.providerId==='venice'
-  const entry=model?{id:model.modelId,type:String(model.vendorMetadata?.veniceType||'text'),model_spec:{...model.vendorMetadata,name:model.name,description:model.description}}:undefined
-  return <AdaptiveModal opened={!!model} onClose={onClose} title={model?.name||ft('Selected model details')} size={venice?'lg':'md'}>
-    {venice?<VeniceModelDetails model={entry} onClose={onClose} inline/>:model&&<DetailCard model={model} onClose={onClose} upgradeLink={upgradeLink} onUpgradeClick={onUpgradeClick} mobile/>}
-  </AdaptiveModal>
+  const [showVendor, setShowVendor] = useState(false)
+  const entry = model?.providerId === 'venice'
+    ? { id: model.modelId, type: String(model.vendorMetadata?.veniceType || 'text'),
+        model_spec: {...model.vendorMetadata, name: model.name, description: model.description} }
+    : undefined
+  return <>
+    <AdaptiveModal opened={!!model && !vendorOnly} onClose={onClose} trapFocus={!showVendor}
+      lockScroll={!showVendor} zIndex={MODEL_DETAILS_LAYER} title={ft('Model details')} size="md">
+      {model && <DetailCard model={model} upgradeLink={upgradeLink} onUpgradeClick={onUpgradeClick}
+        onShowVendorDetails={() => setShowVendor(true)} mobile />}
+    </AdaptiveModal>
+    <VeniceModelDetails model={vendorOnly || showVendor ? entry : undefined}
+      onClose={vendorOnly ? onClose : () => setShowVendor(false)} zIndex={MODEL_DETAILS_LAYER + 1} />
+  </>
 }

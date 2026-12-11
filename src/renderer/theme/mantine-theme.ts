@@ -1,5 +1,8 @@
 import { Avatar, Button, Card, Checkbox, Combobox, colorsTuple, createTheme, Drawer, Input, Modal, NativeSelect, Paper, Popover, rem, Select, Slider, Switch, Text, TextInput, Title } from '@mantine/core'
 
+const COMBOBOX_LAYER = 2100
+export const MODEL_DETAILS_LAYER = COMBOBOX_LAYER + 1
+
 export const createAppMantineTheme = (scale = 1) =>
   createTheme({
     /** Put your mantine theme override here */
@@ -243,7 +246,7 @@ export const createAppMantineTheme = (scale = 1) =>
       Combobox: Combobox.extend({
         defaultProps: {
           shadow: 'md',
-          zIndex: 2100,
+          zIndex: COMBOBOX_LAYER,
         },
       }),
       Paper: Paper.extend({

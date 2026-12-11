@@ -104,7 +104,7 @@ function ChatDetailsFixture() {
     const state = settingsStore.getState()
     setPrevious({ providers: state.providers, hideChatboxProviders: state.hideChatboxProviders })
     const apiHost = location.origin + '/model-details-fixture', apiKey = 'SYNTHETIC-NOT-A-KEY'
-    const models = ['Selected chat fixture', 'Other chat fixture'].map((nickname, index) => ({
+    const models = ['Selected chat fixture', ...Array.from({ length: 40 }, (_, i) => 'Chat fixture ' + (i + 1)), 'Other chat fixture'].map((nickname, index) => ({
       modelId: 'modal-fixture-' + index, type: 'chat' as const, nickname,
       vendorMetadata: {
         privacy: 'private', veniceType: 'text', capabilities: { supportsReasoning: true },

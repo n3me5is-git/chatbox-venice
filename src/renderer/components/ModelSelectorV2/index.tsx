@@ -1,5 +1,5 @@
-import {useOverlayManager} from '../layout/Overlay'
-import { Combobox, Flex, SegmentedControl, Stack, Text, TextInput, useCombobox } from '@mantine/core'
+import { Drawer as ManagedDrawer } from '../layout/Overlay'
+import { Combobox, Flex, type PopoverProps, SegmentedControl, Stack, Text, TextInput, useCombobox } from '@mantine/core'
 import { TestId } from '@shared/automation/testids'
 import { ModelProviderEnum } from '@shared/types'
 import { IconSearch } from '@tabler/icons-react'
@@ -19,7 +19,6 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Drawer } from 'vaul'
 import { trackListModelClick, trackSelectModelClick, trackUpgradeModelClick } from '@/analytics/model-selection'
 import useChatboxAIModels from '@/hooks/useChatboxAIModels'
 import { useProviders } from '@/hooks/useProviders'
@@ -36,7 +35,6 @@ import {
   DESKTOP_DETAIL_CARD_OUTER_WIDTH,
   DESKTOP_DETAIL_CARD_WIDTH,
   DESKTOP_DETAIL_VIEWPORT_MARGIN,
-  DRAWER_SURFACE_STYLE,
   EMPTY_MODEL_IDS,
   HOVER_CLASS,
   MODEL_SELECTOR_SURFACE_CLASS,
@@ -83,11 +81,11 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
     const setActiveTab = useUIStore((state) => state.setModelSelectorTab)
     const [search, setSearch] = useState('')
     const [mobileOpen, setMobileOpen] = useState(false)
-  useOverlayManager(mobileOpen,()=>setMobileOpen(false))
     const [advancedExpanded, setAdvancedExpanded] = useState(false)
     const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(() => new Set())
     const [mobileDetail, setMobileDetail] = useState<DetailModel | null>(null)
     const [selectedDetail, setSelectedDetail] = useState<DetailModel | null>(null)
+    const [desktopVendorDetails, setDesktopVendorDetails] = useState(false)
     const currentDetail = useMemo<DetailModel | null>(() => {
       if(!selectedProviderId||!selectedModelId)return null
       const provider=providers.find(provider=>provider.id===selectedProviderId)
@@ -266,35 +264,22 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
       }
     }
 
-    const blurActiveElement = () => {
-      if (typeof document === 'undefined') return
-      const activeElement = document.activeElement
-      if (activeElement instanceof HTMLElement) {
-        activeElement.blur()
-      }
-    }
-
-    const showMobileDetail = (detail: DetailModel) => {
-      blurActiveElement()
-      setMobileOpen(false)
-      setMobileDetail(detail)
-    }
-
-    const closeModelDetails = () => {
-      if (mobileDetail) {
-        setMobileDetail(null)
-        setMobileOpen(true)
+    const showModelDetails = (detail: DetailModel) => {
+      if (isMobile) {
+        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+        setMobileDetail(detail)
       } else {
-        setSelectedDetail(null)
+        clearDesktopDetailCloseTimer()
+        setDesktopDetail(null)
+        setDesktopVendorDetails(false)
+        setSelectedDetail(detail)
       }
     }
 
-    const handleMobileOpenChange = (open: boolean) => {
-      setMobileOpen(open)
-      if (open && pageName) {
-        trackListModelClick(pageName, selectedModelId)
-      }
-      blurActiveElement()
+    const openMobilePicker = () => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      setMobileOpen(true)
+      handleDropdownOpen()
     }
 
     const toggleProvider = (providerId: string) => {
@@ -415,7 +400,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
           isMobile ? 'border-0' : 'rounded-[10px] border border-solid border-chatbox-border-primary shadow-lg'
         )}
       >
-        {currentDetail&&<SelectedModel model={currentDetail} onDetails={()=>{setMobileOpen(false);combobox.closeDropdown();setSelectedDetail(currentDetail)}}/>}
+        {currentDetail && <SelectedModel model={currentDetail} onDetails={() => showModelDetails(currentDetail)} />}
         {isMobile && (
           <div className="px-3 pt-1.5 pb-2">
             <SegmentedControl
@@ -516,7 +501,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                   onSetAdvancedExpanded={setAdvancedExpanded}
                   onSelect={handleSelect}
                   onToggleFavorite={toggleFavorite}
-                  onShowMobileDetail={showMobileDetail}
+                  onShowMobileDetail={showModelDetails}
                   onDesktopDetailOpen={openDesktopDetail}
                   onDesktopDetailClose={scheduleDesktopDetailClose}
                   onDisabledSelect={handleDisabledSelect}
@@ -539,7 +524,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 onToggleProvider={toggleProvider}
                 onSelect={handleSelect}
                 onToggleFavorite={toggleFavorite}
-                onShowMobileDetail={showMobileDetail}
+                onShowMobileDetail={showModelDetails}
                 onDesktopDetailOpen={openDesktopDetail}
                 onDesktopDetailClose={scheduleDesktopDetailClose}
                 onDisabledSelect={handleDisabledSelect}
@@ -569,7 +554,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                   onSetAdvancedExpanded={setAdvancedExpanded}
                   onSelect={handleSelect}
                   onToggleFavorite={toggleFavorite}
-                  onShowMobileDetail={showMobileDetail}
+                  onShowMobileDetail={showModelDetails}
                   onDesktopDetailOpen={openDesktopDetail}
                   onDesktopDetailClose={scheduleDesktopDetailClose}
                   onDisabledSelect={handleDisabledSelect}
@@ -592,7 +577,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 onToggleProvider={toggleProvider}
                 onSelect={handleSelect}
                 onToggleFavorite={toggleFavorite}
-                onShowMobileDetail={showMobileDetail}
+                onShowMobileDetail={showModelDetails}
                 onDesktopDetailOpen={openDesktopDetail}
                 onDesktopDetailClose={scheduleDesktopDetailClose}
                 onDisabledSelect={handleDisabledSelect}
@@ -607,41 +592,49 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
     if (isMobile) {
       return (
         <>
+          {isValidElement(children) ? cloneElement(children as ReactElement, {
+            'aria-haspopup': 'dialog',
+            'aria-expanded': mobileOpen,
+            onClick: (event: MouseEvent<HTMLButtonElement>) => {
+              children.props?.onClick?.(event)
+              if (!event.defaultPrevented) openMobilePicker()
+            },
+            ref,
+          }) : <button type="button" aria-haspopup="dialog" aria-expanded={mobileOpen} onClick={openMobilePicker}>{children}</button>}
+          <ManagedDrawer
+            opened={mobileOpen}
+            onClose={() => setMobileOpen(false)}
+            title={t('Select Model')}
+            position="bottom"
+            size="auto"
+            trapFocus={!mobileDetail}
+            lockScroll={!mobileDetail}
+            styles={{
+              content: { maxHeight: '88dvh', display: 'flex', flexDirection: 'column', borderRadius: '16px 16px 0 0' },
+              body: { display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden', padding: 0,
+                paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
+            }}
+          >
+            {content}
+          </ManagedDrawer>
           <ModelDetailsModal
-            model={mobileDetail ?? selectedDetail}
-            onClose={closeModelDetails}
+            model={mobileDetail}
+            onClose={() => setMobileDetail(null)}
             upgradeLink={chatboxAIModelList?.links?.upgrade}
             onUpgradeClick={() => {
               if (pageName && mobileDetail) trackUpgradeModelClick(pageName, 'upgrade_modal', mobileDetail.modelId)
             }}
           />
-          <Drawer.Root open={mobileOpen} onOpenChange={handleMobileOpenChange} noBodyStyles>
-            <Drawer.Trigger asChild>{children}</Drawer.Trigger>
-            <Drawer.Portal>
-              <Drawer.Overlay className="fixed inset-0 bg-chatbox-background-mask-overlay" />
-              <Drawer.Content className="fixed bottom-0 left-0 right-0 outline-none">
-                <Stack
-                  gap={0}
-                  className={clsx(
-                    'max-h-[88vh] rounded-t-[16px] border border-b-0 border-solid',
-                    MODEL_SELECTOR_SURFACE_CLASS
-                  )}
-                  style={DRAWER_SURFACE_STYLE}
-                >
-                  <div aria-hidden className="mx-auto my-3 h-1 w-14 rounded-full bg-chatbox-tint-tertiary opacity-70" />
-                  <Drawer.Title className="hidden">{t('Select Model')}</Drawer.Title>
-                  {content}
-                  <div className="h-[--mobile-safe-area-inset-bottom] min-h-4" />
-                </Stack>
-              </Drawer.Content>
-            </Drawer.Portal>
-          </Drawer.Root>
         </>
       )
     }
 
+    // Combobox forwards these Popover options at runtime.
+    const detailOverlayProps: Pick<PopoverProps, 'closeOnClickOutside' | 'closeOnEscape'> = selectedDetail
+      ? { closeOnClickOutside: false, closeOnEscape: false }
+      : {}
     return (
-      <><ModelDetailsModal model={selectedDetail} onClose={closeModelDetails}/><Combobox store={combobox} width={360} withinPortal {...comboboxProps}>
+      <><Combobox store={combobox} width={360} withinPortal {...comboboxProps} {...detailOverlayProps}>
         <Combobox.Target targetType="button">
           {isValidElement(children) ? (
             cloneElement(children as ReactElement, {
@@ -686,8 +679,8 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
               <DetailCard
                 model={desktopDetail.model}
                 onShowVendorDetails={() => {
+                  setDesktopVendorDetails(true)
                   setSelectedDetail(desktopDetail.model)
-                  combobox.closeDropdown()
                 }}
                 pricingLink={desktopDetail.pricingLink}
                 upgradeLink={desktopDetail.upgradeLink}
@@ -698,7 +691,9 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
             </div>
           )}
         </Combobox.Dropdown>
-      </Combobox></>
+      </Combobox>
+      <ModelDetailsModal model={selectedDetail} onClose={() => setSelectedDetail(null)} vendorOnly={desktopVendorDetails} />
+      </>
     )
   }
 )
