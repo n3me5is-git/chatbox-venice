@@ -264,9 +264,16 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
       }
     }
 
-    const showMobileDetail = (detail: DetailModel) => {
-      if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
-      setMobileDetail(detail)
+    const showModelDetails = (detail: DetailModel) => {
+      if (isMobile) {
+        if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+        setMobileDetail(detail)
+      } else {
+        clearDesktopDetailCloseTimer()
+        setDesktopDetail(null)
+        setDesktopVendorDetails(false)
+        setSelectedDetail(detail)
+      }
     }
 
     const openMobilePicker = () => {
@@ -393,14 +400,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
           isMobile ? 'border-0' : 'rounded-[10px] border border-solid border-chatbox-border-primary shadow-lg'
         )}
       >
-        {currentDetail && <SelectedModel model={currentDetail} onDetails={() => {
-          if (isMobile) {
-            showMobileDetail(currentDetail)
-          } else {
-            setDesktopVendorDetails(false)
-            setSelectedDetail(currentDetail)
-          }
-        }} />}
+        {currentDetail && <SelectedModel model={currentDetail} onDetails={() => showModelDetails(currentDetail)} />}
         {isMobile && (
           <div className="px-3 pt-1.5 pb-2">
             <SegmentedControl
@@ -501,7 +501,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                   onSetAdvancedExpanded={setAdvancedExpanded}
                   onSelect={handleSelect}
                   onToggleFavorite={toggleFavorite}
-                  onShowMobileDetail={showMobileDetail}
+                  onShowMobileDetail={showModelDetails}
                   onDesktopDetailOpen={openDesktopDetail}
                   onDesktopDetailClose={scheduleDesktopDetailClose}
                   onDisabledSelect={handleDisabledSelect}
@@ -524,7 +524,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 onToggleProvider={toggleProvider}
                 onSelect={handleSelect}
                 onToggleFavorite={toggleFavorite}
-                onShowMobileDetail={showMobileDetail}
+                onShowMobileDetail={showModelDetails}
                 onDesktopDetailOpen={openDesktopDetail}
                 onDesktopDetailClose={scheduleDesktopDetailClose}
                 onDisabledSelect={handleDisabledSelect}
@@ -554,7 +554,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                   onSetAdvancedExpanded={setAdvancedExpanded}
                   onSelect={handleSelect}
                   onToggleFavorite={toggleFavorite}
-                  onShowMobileDetail={showMobileDetail}
+                  onShowMobileDetail={showModelDetails}
                   onDesktopDetailOpen={openDesktopDetail}
                   onDesktopDetailClose={scheduleDesktopDetailClose}
                   onDisabledSelect={handleDisabledSelect}
@@ -577,7 +577,7 @@ export const ModelSelectorV2 = forwardRef<HTMLDivElement, ModelSelectorV2Props>(
                 onToggleProvider={toggleProvider}
                 onSelect={handleSelect}
                 onToggleFavorite={toggleFavorite}
-                onShowMobileDetail={showMobileDetail}
+                onShowMobileDetail={showModelDetails}
                 onDesktopDetailOpen={openDesktopDetail}
                 onDesktopDetailClose={scheduleDesktopDetailClose}
                 onDisabledSelect={handleDisabledSelect}

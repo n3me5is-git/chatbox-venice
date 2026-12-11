@@ -131,7 +131,7 @@ export function ModelRow({
           {providerModel.capabilities?.includes('tool_use') && (
             <ScalableIcon icon={IconTool} size={mobile ? 16 : 14} aria-label={t('Tool Use') as string} className={CAPABILITY_ICON_COLOR_CLASSES.tool_use} />
           )}
-          {mobile && (
+          {onShowDetail && (
             <ActionIcon
               aria-label={t('Model details') as string}
               variant="transparent"

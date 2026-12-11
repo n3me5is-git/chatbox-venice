@@ -265,21 +265,20 @@ export async function runModelPickerReview({ click, evaluate, cdp, wait, byText,
   await wait(() => evaluate(`!!(${localThinking('Off')})`), 'Thinking could not be disabled for the local provider with a mouse')
   await click(byText('Open chat model picker'))
   const otherRow = `[...document.querySelectorAll('[data-testid="model-option"]')].find(e=>e.offsetHeight&&e.textContent.includes('Other chat fixture'))`
-  await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
-  await evaluate(`(${otherRow}).scrollIntoView({ block: 'center', behavior: 'instant' })`)
-  const hover = await wait(() => evaluate(`(()=>{const e=${otherRow};if(!e)return null;const r=e.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+r.height/2;return e.contains(document.elementFromPoint(x,y))?{x,y}:null})()`), 'The other model did not appear in the desktop picker')
-  await cdp('Input.dispatchMouseEvent', { type:'mouseMoved', ...hover })
-  const chatHoverDetails = `[...document.querySelectorAll('.mantine-Combobox-dropdown [data-native-view-overlay] button')].find(e=>e.textContent.trim()==='Model details and options'&&e.closest('[data-native-view-overlay]').textContent.includes('Other chat fixture'))`
-  await click(chatHoverDetails)
+  await click(`(${otherRow})?.querySelector('button[aria-label="Model details"]')`)
+  const desktopScrollBefore = await evaluate(`(${chatList}).scrollTop`)
+  assert.ok(desktopScrollBefore > 300)
+  const desktopSummary = `[...document.querySelectorAll('[role="dialog"]')].find(e=>e.textContent.includes('Other chat fixture'))`
+  await click(`[...(${desktopSummary})?.querySelectorAll('button') ?? []].find(e=>e.textContent.trim()==='Model details and options')`)
   await scrollDetailsWithMouse('modal-fixture-41')
-  await wait(() => evaluate(`!!(${otherRow})?.offsetHeight`), 'The desktop chat picker closed with the technical sheet')
+  await evaluate('window.__simulationBack()')
+  await wait(() => evaluate(`!(${desktopSummary})`), 'The desktop model summary did not close')
+  assert.equal(await evaluate(`(${chatList}).scrollTop`), desktopScrollBefore)
+  assert.equal(await evaluate(`(${chatSearch}).value`), 'chat fixture')
   await click(byText('Close chat model fixture'))
   await click(byText('Test desktop image model list'))
   const imageRow = `document.querySelector('[data-model-scroll="native-images"] [role="option"]')`
-  const imageHover = await wait(() => evaluate(`(()=>{const e=${imageRow};if(!e?.offsetHeight)return null;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`), 'The first model did not appear in the desktop image picker')
-  await cdp('Input.dispatchMouseEvent', { type:'mouseMoved', ...imageHover })
-  const imageHoverDetails = `[...document.querySelectorAll('.mantine-HoverCard-dropdown[data-native-view-overlay] button')].find(e=>e.offsetHeight&&e.textContent.trim()==='Model details and options')`
-  await click(imageHoverDetails)
+  await click(`(${imageRow})?.querySelector('button[aria-label="Model details"]')`)
   await scrollDetailsWithMouse(await evaluate('window.__pickerFixture.imageIds[0]'))
   await viewport(412, 915, true)
   report.chatModelDetailScroll = ['selected touch', 'other touch', 'other mouse']
