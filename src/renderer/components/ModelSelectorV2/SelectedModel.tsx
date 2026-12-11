@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, getDefaultZIndex, Group, Stack, Text } from '@mantine/core'
+import { ActionIcon, Badge, Group, Stack, Text } from '@mantine/core'
 import { IconInfoCircle } from '@tabler/icons-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +9,7 @@ import { VeniceModelCost } from '../venice/VeniceModelCost'
 import { DetailCard } from './DetailCard'
 import type { DetailModel } from './types'
 import { forkT as ft } from '@/i18n/fork'
+import { MODEL_DETAILS_LAYER } from '@/theme/mantine-theme'
 
 /** Pinned inside the picker, never an additional mobile composer control. */
 export function SelectedModel({model,onDetails}:{model:DetailModel;onDetails:()=>void}) {
@@ -32,18 +33,17 @@ export function ModelDetailsModal({model,onClose,upgradeLink,onUpgradeClick,vend
 }) {
   useTranslation()
   const [showVendor, setShowVendor] = useState(false)
-  const detailZIndex = getDefaultZIndex('popover') + 1
   const entry = model?.providerId === 'venice'
     ? { id: model.modelId, type: String(model.vendorMetadata?.veniceType || 'text'),
         model_spec: {...model.vendorMetadata, name: model.name, description: model.description} }
     : undefined
   return <>
     <AdaptiveModal opened={!!model && !vendorOnly} onClose={onClose} trapFocus={!showVendor}
-      lockScroll={!showVendor} zIndex={detailZIndex} title={ft('Model details')} size="md">
+      lockScroll={!showVendor} zIndex={MODEL_DETAILS_LAYER} title={ft('Model details')} size="md">
       {model && <DetailCard model={model} upgradeLink={upgradeLink} onUpgradeClick={onUpgradeClick}
         onShowVendorDetails={() => setShowVendor(true)} mobile />}
     </AdaptiveModal>
     <VeniceModelDetails model={vendorOnly || showVendor ? entry : undefined}
-      onClose={vendorOnly ? onClose : () => setShowVendor(false)} zIndex={detailZIndex + 1} />
+      onClose={vendorOnly ? onClose : () => setShowVendor(false)} zIndex={MODEL_DETAILS_LAYER + 1} />
   </>
 }
