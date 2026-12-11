@@ -77,10 +77,8 @@ const AgentModeButton: FC<AgentModeButtonProps> = ({
   const entry = useSessionAgentMode(sessionId)
   const webSearchConfiguration = useSettingsStore((state) => state.extension.webSearch)
   const licenseKey = useSettingsStore((state) => state.licenseKey)
-  const providerModels = useSettingsStore((s) => providerId ? s.providers?.[providerId]?.models : undefined)
-  const nativeSearch = providerId !== 'venice' && providerModels?.find((m) => m.modelId === modelId)?.nativeWebSearch
   const hasWebSearchWarning =
-    !nativeSearch && webBrowsingMode && getWebSearchConfigurationIssue(webSearchConfiguration, licenseKey) !== null
+    webBrowsingMode && getWebSearchConfigurationIssue(webSearchConfiguration, licenseKey) !== null
   const settingsOpened =
     Boolean((location.search as Record<string, unknown>)?.settings) || location.pathname.startsWith('/settings')
 

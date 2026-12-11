@@ -296,6 +296,8 @@ function Index() {
             ...options?.settingsPatch,
             ...(newSessionState.knowledgeCollectionIds?{knowledgeCollectionIds:newSessionState.knowledgeCollectionIds}:{}),
             ...(newSessionState.knowledgeVerification?{knowledgeVerification:newSessionState.knowledgeVerification}:{}),
+            ...(newSessionState.customWebSearch !== undefined ? { customWebSearch: newSessionState.customWebSearch } : {}),
+            ...(newSessionState.subscriptionWebSearch !== undefined ? { subscriptionWebSearch: newSessionState.subscriptionWebSearch } : {}),
             ...(newSessionState.veniceProfile ? {veniceProfile:newSessionState.veniceProfile} : {}),
             ...(newSessionState.veniceSecurity ? {veniceSecurity:newSessionState.veniceSecurity} : {}),
             ...(newSessionState.veniceToolsEnabled!==undefined?{veniceToolsEnabled:newSessionState.veniceToolsEnabled}:{}),
@@ -353,6 +355,8 @@ function Index() {
       if (
         newSessionState.knowledgeCollectionIds !== undefined ||
         newSessionState.knowledgeVerification !== undefined ||
+        newSessionState.customWebSearch !== undefined ||
+        newSessionState.subscriptionWebSearch !== undefined ||
         newSessionState.veniceProfile !== undefined ||
         newSessionState.veniceSecurity !== undefined ||
         newSessionState.veniceToolsEnabled !== undefined ||
@@ -390,6 +394,8 @@ function Index() {
       addSessionKnowledgeBase,
       newSessionState.knowledgeCollectionIds,
       newSessionState.knowledgeVerification,
+      newSessionState.customWebSearch,
+      newSessionState.subscriptionWebSearch,
       newSessionState.veniceProfile,
       newSessionState.veniceSecurity,
       newSessionState.veniceToolsEnabled,

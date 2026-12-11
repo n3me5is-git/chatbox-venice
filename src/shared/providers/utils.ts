@@ -1,4 +1,4 @@
-import { withExtraBody } from '../models/utils/extra-body'
+import { resolveCustomChatExtraBody, withExtraBody } from '../models/utils/extra-body'
 import type { ModelInterface } from '../models/types'
 import { ModelProviderType } from '../types'
 import type { ModelDependencies } from '../types/adapters'
@@ -15,7 +15,9 @@ export function createCustomProviderModel(
 ): ModelInterface {
   const { settings, providerSetting, formattedApiHost, formattedApiPath, model } = config
 
-  dependencies = withExtraBody(dependencies, model.extraBody)
+  const chatModel = !model.type || model.type === 'chat'
+  const extraBody = chatModel ? resolveCustomChatExtraBody(model, settings.customWebSearch) : model.extraBody
+  dependencies = withExtraBody(dependencies, extraBody, chatModel && model.nativeWebSearch === true)
 
   switch (customProviderType) {
     case ModelProviderType.Claude:

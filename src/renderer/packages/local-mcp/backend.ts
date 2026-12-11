@@ -31,7 +31,7 @@ export async function localMCPSettings(grant:LocalMCPGrant,override?:{provider:s
 function projectModelSettings(grant: LocalMCPGrant, original: SessionSettings) {
   const required=grant.application?.privacy
   if(grant.application?.mode==='router')original.veniceSecurity=undefined
-  const settings={...original,...(grant.application?.externalTools?{veniceSecurity:{...original.veniceSecurity,e2eeToolsEnabled:true,e2eeToolMode:'encrypted-text' as const}}:{}),...(!grant.permissions.search?{subscriptionWebSearch:false,veniceProfile:{...original.veniceProfile,webSearch:'off' as const,webSearchEnabled:false}}:{})}
+  const settings={...original,...(grant.application?.externalTools?{veniceSecurity:{...original.veniceSecurity,e2eeToolsEnabled:true,e2eeToolMode:'encrypted-text' as const}}:{}),...(!grant.permissions.search?{customWebSearch:false,subscriptionWebSearch:false,veniceProfile:{...original.veniceProfile,webSearch:'off' as const,webSearchEnabled:false}}:{})}
   if(!required||required==='auto')return settings
   const actual=veniceSessionTextPrivacy({...settings,veniceSecurity:{...settings.veniceSecurity,textPrivacy:'auto'}},settingsStore.getState().getSettings())
   return {...settings,veniceSecurity:{...settings.veniceSecurity,textPrivacy:required==='e2ee'||actual==='e2ee'?'e2ee' as const:'tee' as const,...(grant.application?.externalTools?{e2eeToolsEnabled:true,e2eeToolMode:'encrypted-text' as const}:{})}}

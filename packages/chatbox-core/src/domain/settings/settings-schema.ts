@@ -105,6 +105,8 @@ export const ProviderModelInfoSchema = z.object({
   extraBody: z.record(z.string(), z.unknown()).optional().catch(undefined),
   veniceProfile: VeniceProfileSchema.optional().catch(undefined),
   nativeWebSearch: z.boolean().optional().catch(undefined),
+  nativeWebSearchBody: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  nativeWebSearchOffBody: z.record(z.string(), z.unknown()).optional().catch(undefined),
   vendorMetadata: z.record(z.string(), z.unknown()).optional().catch(undefined),
   reasoningEffortOverride: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/i)).max(32).optional().catch(undefined),
   // The provider id this model was resolved under (e.g. 'chatbox-ai', 'qwen').
@@ -277,6 +279,7 @@ export const SessionSettingsSchema = GlobalSessionSettingsSchema.extend({
   knowledgeCollectionIds: z.array(z.number().int().negative()).max(7).optional().catch(undefined),
   veniceToolsEnabled: z.boolean().optional().catch(undefined),
   contextTokenLimit: z.number().finite().int().min(1024).max(10_000_000).optional().catch(undefined),
+  customWebSearch: z.boolean().optional().catch(undefined),
   subscriptionWebSearch: z.boolean().optional().catch(undefined),
   multiAgent: MultiAgentPolicySchema.optional().catch(undefined),
   multiAgentRun: z.object({ rootId: z.string(), runId: z.string(), parentId: z.string(), workspaceId: z.string(), depth: z.number().int().min(1).max(3) }).optional().catch(undefined),
