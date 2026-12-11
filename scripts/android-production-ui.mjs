@@ -22,12 +22,21 @@ const audioFixture = Buffer.alloc(2044)
 Buffer.from('52494646f407000057415645666d74201000000001000100401f0000803e00000200100064617461d0070000', 'hex').copy(audioFixture)
 let audioQueueRequest
 const toolPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGP4n8bQQAlmGDVg1IBRA4aLAQBXVuUQatgPMQAAAABJRU5ErkJggg==', 'base64')
+const scrollableDetails = Object.fromEntries(Array.from({ length: 28 }, (_, index) =>
+  ['limit_' + (index + 1), { min: index, max: index + 10 }]))
+const chatModels = Array.from({ length: 24 }, (_, index) => {
+  const number = String(index + 1).padStart(2, '0')
+  return { id: 'fixture-chat-' + number, type: 'text', model_spec: {
+    name: 'Fixture Chat ' + number, privacy: 'private', constraints: scrollableDetails,
+  } }
+})
 const fixtureModels = { data: [
+  ...chatModels,
   { id: 'fixture-embedding', type: 'embedding', model_spec: { name: 'Fixture embedding', privacy: 'private' } },
-  { id: 'fixture-image', type: 'image', model_spec: { name: 'Fixture Image', privacy: 'private', uncensored: false, constraints: { supportsNegativePrompt: true } } },
+  { id: 'fixture-image', type: 'image', model_spec: { name: 'Fixture Image', privacy: 'private', uncensored: false, constraints: { supportsNegativePrompt: true, ...scrollableDetails } } },
   { id: 'fixture-image-edit', type: 'inpaint', model_spec: { name: 'Fixture Image Edit', privacy: 'private', uncensored: false, constraints: { maxInputImages: 1 } } },
   { id: 'fixture-multi-edit', type: 'inpaint', model_spec: { name: 'Fixture Multi Edit', privacy: 'anonymized', uncensored: false, constraints: { maxInputImages: 3 } } },
-  { id: 'seed-audio-1-0', type: 'music', model_spec: { name: 'Seed Audio 1.0', supports_reference_audios: true, max_reference_audios: 3, voices: ['Describe in prompt', 'Tim'] } },
+  { id: 'seed-audio-1-0', type: 'music', model_spec: { name: 'Seed Audio 1.0', constraints: scrollableDetails, supports_reference_audios: true, max_reference_audios: 3, voices: ['Describe in prompt', 'Tim'] } },
   { id: 'tts-elevenlabs-v4', type: 'tts', model_spec: { name: 'ElevenLabs V4', voices: ['Rachel'], supports_custom_voice_id: true } },
 ] }
 const server = createServer(async (request, response) => {
@@ -93,7 +102,7 @@ try{
  await wait(()=>evaluate(`window.Capacitor.nativePromise('CapacitorSQLite','query',{database:'chatbox.db',statement:"SELECT value FROM key_value WHERE key='settings'",values:[]}).then(rows=>JSON.parse(rows.values?.[0]?.value||'null')?.languageInited===true)`),'First-launch language initialization did not settle')
  await delay(1500)
  // Seed only this disposable app's real SQLite settings, never production source/test hooks.
- await evaluate(`(async()=>{const call=(method,args)=>window.Capacitor.nativePromise('CapacitorSQLite',method,args);const rows=await call('query',{database:'chatbox.db',statement:"SELECT value FROM key_value WHERE key='settings'",values:[]});const settings={...${JSON.stringify(fixtureDefaults)},...JSON.parse(rows.values?.[0]?.value||'null')};Object.assign(settings,{language:'it-IT',languageInited:true,theme:0,defaultEmbeddingModel:{provider:'venice',model:'fixture-embedding'}});settings.providers={...settings.providers,venice:{apiKey:'SYNTHETIC-UI-FIXTURE',apiHost:'http://127.0.0.1:4176/api/v1',models:[{modelId:'fixture-embedding',type:'embedding'}],venice:{enabled:true,audioEnabled:true,showOtherModels:true}}};await call('run',{database:'chatbox.db',statement:"INSERT OR REPLACE INTO key_value(key,value) VALUES ('settings',?)",values:[JSON.stringify(settings)]});})()`)
+ await evaluate(`(async()=>{const call=(method,args)=>window.Capacitor.nativePromise('CapacitorSQLite',method,args);const rows=await call('query',{database:'chatbox.db',statement:"SELECT value FROM key_value WHERE key='settings'",values:[]});const settings={...${JSON.stringify(fixtureDefaults)},...JSON.parse(rows.values?.[0]?.value||'null')};Object.assign(settings,{language:'it-IT',languageInited:true,theme:0,defaultEmbeddingModel:{provider:'venice',model:'fixture-embedding'},defaultChatModel:{provider:'venice',model:'fixture-chat-01'},hideChatboxProviders:true});settings.providers={...settings.providers,venice:{apiKey:'SYNTHETIC-UI-FIXTURE',apiHost:'http://127.0.0.1:4176/api/v1',models:[{modelId:'fixture-embedding',type:'embedding'},...${JSON.stringify(chatModels.map(model => ({ modelId: model.id, type: 'chat', nickname: model.model_spec.name, vendorMetadata: { ...model.model_spec, veniceType: 'text' } }))) }],venice:{enabled:true,audioEnabled:true,showOtherModels:true}}};await call('run',{database:'chatbox.db',statement:"INSERT OR REPLACE INTO key_value(key,value) VALUES ('settings',?)",values:[JSON.stringify(settings)]});})()`)
  report.seededSettings=await evaluate(`(async()=>{const call=(method,args)=>window.Capacitor.nativePromise('CapacitorSQLite',method,args);const rows=await call('query',{database:'chatbox.db',statement:"SELECT value FROM key_value WHERE key='settings'",values:[]});return JSON.parse(rows.values?.[0]?.value||'null')})().then(s=>({language:s?.language,initialized:s?.languageInited,embedding:s?.defaultEmbeddingModel,syntheticProvider:s?.providers?.venice?.apiKey==='SYNTHETIC-UI-FIXTURE'}))`);assert.equal(report.seededSettings.language,'it-IT')
  socket.close();adb('shell','am','force-stop',app);adb('shell','am','start','-n',app+'/.MainActivity');await connect()
  await wait(()=>evaluate(`!!document.querySelector('.startup-error')||document.readyState==='complete'&&document.body.innerText.length>30`),'App did not restart')
@@ -150,13 +159,68 @@ try{
  const displaySize = adb('shell', 'wm', 'size').match(/(?:Override|Physical) size: (\d+)x(\d+)/g)?.at(-1)?.match(/(\d+)x(\d+)$/)
  assert.ok(displaySize, 'Android display size is unavailable')
  const [, displayWidth, displayHeight] = displaySize.map(Number)
+ const swipeUp = () => {
+   const x = String(Math.round(displayWidth * .85))
+   adb('shell', 'input', 'swipe', x, String(Math.round(displayHeight * .8)), x, String(Math.round(displayHeight * .45)), '460')
+ }
+ const checkModelDetails = async (id, screenshot, picker) => {
+   const drawer = "document.querySelector('[data-venice-model-details=" + JSON.stringify(id) + "]')?.closest('.mantine-Drawer-content')"
+   const body = '(' + drawer + ')?.querySelector(".mantine-Drawer-body")'
+   const header = '(' + drawer + ')?.querySelector(".mantine-Drawer-header")'
+   await waitForVisible(header, 'The Android model details title did not fit in the viewport')
+   const headerTop = () => evaluate('(' + header + ').getBoundingClientRect().top')
+   const before = await headerTop()
+   const pickerScroll = await evaluate('(' + picker + ').scrollTop')
+   swipeUp()
+   await wait(() => evaluate('(' + body + ')?.scrollTop > 100'), 'Android swipe did not scroll the model details for ' + id)
+   assert.ok(Math.abs((await headerTop()) - before) < 1, 'The sheet moved instead of scrolling its body')
+   await snap(screenshot)
+   adb('shell', 'input', 'keyevent', '4')
+   await wait(() => evaluate('!(' + drawer + ')'), 'Android Back did not close the model details')
+   assert.equal(await evaluate('(' + picker + ')?.scrollTop'), pickerScroll, 'The picker lost its position')
+ }
+ report.stage = 'Chat model details'
+ await evaluate("location.hash='/'")
+ const chatTrigger = "document.querySelector('[data-testid=model-selector-trigger]')"
+ const chatPicker = "document.querySelector('[data-chat-model-scroll]')"
+ const chatSearch = "document.querySelector('[data-testid=model-search-input]')"
+ await clickExpression(chatTrigger)
+ await clickExpression(chatSearch)
+ adb('shell', 'input', 'text', 'Fixture%sChat')
+ await wait(() => evaluate('(' + chatSearch + ').value === "Fixture Chat"'), 'Android chat model search did not receive typing')
+ const lastChatModelDetails = '[...(' + chatPicker + ').querySelectorAll("[data-testid=model-option]")].find(row=>row.textContent.includes("Fixture Chat 24"))?.querySelector(\'button[aria-label="Dettagli modello"]\')'
+ await clickExpression(lastChatModelDetails)
+ const chatPickerPosition = await evaluate('(' + chatPicker + ').scrollTop')
+ assert.ok(chatPickerPosition > 100, 'The fixture did not scroll the chat model list')
+ await click('Scheda e opzioni del modello')
+ await checkModelDetails('fixture-chat-24', 'native-chat-model-details', chatPicker)
+ adb('shell', 'input', 'keyevent', '4')
+ await wait(() => evaluate("![...document.querySelectorAll('button')].some(e=>e.offsetHeight&&e.textContent.trim()==='Scheda e opzioni del modello')"), 'Back did not close the chat model summary')
+ assert.equal(await evaluate('(' + chatPicker + ').scrollTop'), chatPickerPosition, 'Closing the chat model summary reset the list')
+ assert.equal(await evaluate('(' + chatSearch + ').value'), 'Fixture Chat', 'Closing the chat details cleared the search')
+ adb('shell', 'input', 'keyevent', '4')
+ await wait(() => evaluate('!(' + chatPicker + ')'), 'Android Back did not close the restored chat model picker')
+ report.stage = 'Image model details'
  for (const [route, label] of [['/image-creator', 'creator'], ['/venice', 'studio']]) {
    await evaluate('location.hash=' + JSON.stringify(route))
    await wait(() => evaluate('!!(' + imageModelButton + ')'), 'Image composer did not open on Android')
    await waitForVisible(imageModelButton, 'The Android model picker was clipped before scrolling')
    await clickExpression(imageModelButton)
    await wait(() => evaluate('(' + imageModelList + ')?.textContent.includes("Fixture Image")'), 'Synthetic image catalog did not load')
-   await clickExpression('[...(' + imageModelList + ').querySelectorAll("button")].find(e=>[...e.querySelectorAll("p")].some(p=>p.textContent==="Fixture Image"))')
+   const imageRow = '[...(' + imageModelList + ').querySelectorAll("button")].find(e=>[...e.querySelectorAll("p")].some(p=>p.textContent==="Fixture Image"))'
+   if (label === 'studio') {
+     const search = '(' + imageModelList + ').closest(".mantine-Drawer-body").querySelector("input")'
+     await clickExpression(search)
+     adb('shell', 'input', 'text', 'Fixture%sImage')
+     await wait(() => evaluate('(' + search + ').value === "Fixture Image"'), 'Android image model search did not receive typing')
+     await clickExpression('(' + imageRow + ').parentElement.querySelector("button[aria-label]")')
+     await checkModelDetails('fixture-image', 'native-studio-image-model-details', imageModelList)
+     assert.equal(await evaluate('(' + search + ').value'), 'Fixture Image', 'Closing details cleared the search')
+   } else {
+     await clickExpression('(' + imageRow + ').parentElement.querySelector("button[aria-label]")')
+     await checkModelDetails('fixture-image', 'native-image-creator-model-details', imageModelList)
+   }
+   await clickExpression(imageRow)
    await wait(async () => await chosenImageModel() === 'Fixture Image', 'The Android composer did not select the image model')
    await click('Aggiungi prompt negativo')
    await wait(() => evaluate('[...document.querySelectorAll("label")].some(e=>e.textContent==="Elementi da evitare")'), 'Negative prompt did not expand')
@@ -165,8 +229,7 @@ try{
    await evaluate(`(${scroll}).scrollTop = 0`)
    const beforeScroll = await evaluate(`(${imageModelButton}).getBoundingClientRect().top`)
    // Dispatch through Android so the WebView receives a timed gesture through the real touch pipeline.
-   const x = String(Math.round(displayWidth * .85))
-   adb('shell', 'input', 'swipe', x, String(Math.round(displayHeight * .8)), x, String(Math.round(displayHeight * .45)), '460')
+   swipeUp()
    await wait(() => evaluate(`(${scroll}).scrollTop > 0`), 'A vertical swipe did not move the image content')
    assert.equal(await evaluate(`(${imageModelButton}).getBoundingClientRect().top`), beforeScroll, 'The model selector moved with the form')
    await addImage(120)
@@ -198,10 +261,13 @@ try{
  const labeled = label => `document.getElementById([...document.querySelectorAll('label')].findLast(e=>e.textContent.trim()===${JSON.stringify(label)})?.htmlFor)`
  const option = label => `[...document.querySelectorAll('[role="option"]')].findLast(e=>e.offsetHeight&&e.textContent.includes(${JSON.stringify(label)}))`
  const referenceInput = 'document.querySelector(\'input[type="file"][accept="audio/*"]\')'
- if (!await evaluate('!!(' + referenceInput + ')')) {
-   await clickExpression(labeled('Modello'))
-   await clickExpression(option('Seed Audio 1.0'))
- }
+ const voicePicker = "document.querySelector('[data-model-scroll=venice]')"
+ await clickExpression(labeled('Modello'))
+ await wait(() => evaluate('!!(' + voicePicker + ')'), 'The Android voice model picker did not open')
+ await clickExpression('(' + option('Seed Audio 1.0') + ').querySelector("button[aria-label]")')
+ await checkModelDetails('seed-audio-1-0', 'native-studio-voice-model-details', voicePicker)
+ await clickExpression(option('Seed Audio 1.0'))
+ report.modelDetailsScroll = ['chat with search and scroll restoration', 'image creator', 'Studio images with search', 'Studio voice']
  await wait(() => evaluate('!!(' + referenceInput + ')'), 'Seed Audio reference input did not appear')
  await clickExpression('(' + referenceInput + ').parentElement.querySelector("button")')
  await wait(() => evaluate('document.body.innerText.includes("Da questo dispositivo") && document.body.innerText.includes("Dalla libreria locale")'), 'Android did not offer both audio upload sources')

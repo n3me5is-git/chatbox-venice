@@ -9,9 +9,10 @@ import './feature-panel.css'
 export interface AdaptiveModalProps extends Omit<MantineModalProps, 'opened' | 'onClose'> {
   opened: boolean
   onClose: () => void
+  mobileHeight?: string
 }
 
-export function AdaptiveModal({ opened, onClose, onExitTransitionEnd, children, title, ...props }: AdaptiveModalProps) {
+export function AdaptiveModal({ opened, onClose, onExitTransitionEnd, children, title, mobileHeight, ...props }: AdaptiveModalProps) {
   const isSmallScreen = useIsSmallScreen()
   const {t}=useTranslation()
   const closeButtonProps={...props.closeButtonProps,'aria-label':props.closeButtonProps?.['aria-label']??String(t('Close'))}
@@ -19,9 +20,10 @@ export function AdaptiveModal({ opened, onClose, onExitTransitionEnd, children, 
   if (isSmallScreen) {
     return (
       <ManagedDrawer opened={opened} onClose={onClose} title={title} position="bottom" size="auto" lockScroll={false}
+        trapFocus={props.trapFocus} returnFocus={props.returnFocus} withCloseButton={props.withCloseButton} zIndex={props.zIndex}
         closeButtonProps={{...closeButtonProps,size:44}}
         onExitTransitionEnd={onExitTransitionEnd} closeOnEscape={props.closeOnEscape} closeOnClickOutside={props.closeOnClickOutside}
-        styles={{content:{maxHeight:'92dvh',overflow:'hidden',display:'flex',flexDirection:'column',borderRadius:'16px 16px 0 0'},
+        styles={{content:{height:mobileHeight,maxHeight:'92dvh',overflow:'hidden',display:'flex',flexDirection:'column',borderRadius:'16px 16px 0 0'},
           overlay:{touchAction:'none'},header:{flexShrink:0,touchAction:'none'},body:{flex:'1 1 auto',maxHeight:'calc(92dvh - 64px)',minHeight:0,overflowY:'auto',overscrollBehavior:'contain',touchAction:'pan-y',WebkitOverflowScrolling:'touch',paddingBottom:'max(16px, env(safe-area-inset-bottom))'}}}>
         <div className="feature-panel">{children}</div>
       </ManagedDrawer>
