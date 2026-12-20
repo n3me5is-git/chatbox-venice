@@ -96,6 +96,8 @@ export const uiStore = createStore(
           knowledgeVerification?: import('@shared/types').SessionSettings['knowledgeVerification']
           knowledgeBase?: Pick<KnowledgeBase, 'id' | 'name'>
           webBrowsing?: boolean
+          customWebSearch?: boolean
+          subscriptionWebSearch?: boolean
           veniceProfile?: import('@shared/types').SessionSettings['veniceProfile']
           veniceSecurity?: import('@shared/types').SessionSettings['veniceSecurity']
           veniceToolsEnabled?: boolean

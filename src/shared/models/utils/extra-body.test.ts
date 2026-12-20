@@ -1,13 +1,49 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ProviderModelInfoSchema } from '@shared/types'
 import type { ModelDependencies } from '../../types/adapters'
-import { mergeExtraBody, parseExtraBody, withExtraBody } from './extra-body'
+import { canToggleCustomWebSearch, mergeExtraBody, parseExtraBody, resolveCustomChatExtraBody, withExtraBody } from './extra-body'
 
 describe('per-model extra request JSON', () => {
   it('preserves vendor settings through saved models and backups', () => {
     const model = { modelId: 'private-search', extraBody: { model: 'actual-model', venice_parameters: { enable_web_search: 'auto' }, moderation: 'low' }, nativeWebSearch: true }
     expect(ProviderModelInfoSchema.parse(JSON.parse(JSON.stringify(model)))).toMatchObject(model)
   })
+  it('preserves Chatbox tool definitions when merging configured native search tools', async () => {
+    const nativeTool = { type: 'web_search_preview' }
+    const model = {
+      modelId: 'fixture',
+      nativeWebSearch: true,
+      extraBody: { tools: [nativeTool, { type: 'code_interpreter' }], tool_choice: nativeTool, temperature: 0.3 },
+    }
+    const chatboxTool = { type: 'function', name: 'chatbox_web_search' }
+    const apiRequest = vi.fn().mockResolvedValue(new Response('{}'))
+    const dependencies = { request: { apiRequest } } as unknown as ModelDependencies
+    const send = async (enabled: boolean) => {
+      const wrapped = withExtraBody(dependencies, resolveCustomChatExtraBody(model, enabled), true)
+      await wrapped.request.apiRequest({ url: 'https://vendor.test/responses', method: 'POST',
+        body: JSON.stringify({ tools: [chatboxTool], tool_choice: 'auto' }) })
+      return JSON.parse(apiRequest.mock.lastCall?.[0].body)
+    }
+    expect(await send(true)).toEqual({ tools: [chatboxTool, nativeTool, { type: 'code_interpreter' }], tool_choice: nativeTool, temperature: 0.3 })
+    expect(await send(false)).toEqual({ tools: [chatboxTool, { type: 'code_interpreter' }], tool_choice: 'auto', temperature: 0.3 })
+    expect(model.extraBody.tools).toContain(nativeTool)
+  })
+
+  it('supports provider-specific on and off JSON without guessing unrelated parameters', () => {
+    const model = {
+      modelId: 'custom',
+      nativeWebSearch: true,
+      extraBody: { model: 'remote', options: { max_pages: 4 } },
+      nativeWebSearchBody: { options: { retrieval: 'auto' } },
+      nativeWebSearchOffBody: { options: { retrieval: 'none' } },
+    }
+    expect(canToggleCustomWebSearch(model)).toBe(true)
+    expect(resolveCustomChatExtraBody(model)).toEqual({ model: 'remote', options: { max_pages: 4, retrieval: 'auto' } })
+    expect(resolveCustomChatExtraBody(model, false)).toEqual({ model: 'remote', options: { max_pages: 4, retrieval: 'none' } })
+    expect(ProviderModelInfoSchema.parse(JSON.parse(JSON.stringify(model)))).toEqual(model)
+    expect(canToggleCustomWebSearch({ modelId: 'unknown', nativeWebSearch: true, extraBody: { unrelated: true } })).toBe(false)
+  })
+
   it('merges nested options without losing generated fields and replaces arrays', () => {
     const original = { model: 'local-alias', messages: [{ role: 'user', content: 'hello' }], settings: { a: 1, b: 2 }, tools: [1, 2] }
     expect(mergeExtraBody(original, { model: 'remote-id', settings: { b: 3 }, tools: [3], moderation: 'low' })).toEqual({ ...original, model: 'remote-id', settings: { a: 1, b: 3 }, tools: [3], moderation: 'low' })

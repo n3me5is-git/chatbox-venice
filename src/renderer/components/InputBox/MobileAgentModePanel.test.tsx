@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { MantineProvider } from '@mantine/core'
 import type { LocalWorkCapabilityId } from '@shared/mobile-work/capabilities'
-import type { AgentModeEntry, Session } from '@shared/types'
+import type { AgentModeEntry, ProviderSettings, Session } from '@shared/types'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { type ComponentProps, createRef } from 'react'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   saveMode: vi.fn(),
   navigate: vi.fn(),
   active: false,
-  settings: { memoryEnabled: true },
+  settings: { memoryEnabled: true, providers: {} as Record<string, ProviderSettings> },
   setSettings: vi.fn(),
   owners: [] as Array<{ id: string; name: string }>,
   copilots: [] as Array<{ id: string; name: string; prompt: string }>,
@@ -126,6 +126,7 @@ beforeEach(() => {
   mocks.draft = {}
   mocks.active = false
   mocks.settings.memoryEnabled = true
+  mocks.settings.providers = {}
   mocks.owners = []
   mocks.copilots = []
   mocks.listMemories.mockResolvedValue([])
@@ -337,4 +338,21 @@ test('allows the global search toggle to turn off during an active mobile reply'
  expect(input.disabled).toBe(false);fireEvent.click(input);expect(changed).toHaveBeenCalledWith(false)
  view.rerender(panel({...props,webBrowsingMode:false}));expect((screen.getByLabelText('Web Search') as HTMLInputElement).checked).toBe(false)
  expect((screen.getByLabelText('Enable Venice search for this chat') as HTMLInputElement).checked).toBe(true)
+})
+
+test('saves only the custom search preference for an existing chat on mobile', async () => {
+  mocks.settings.providers.local = { models: [{ modelId: 'local-chat', nativeWebSearch: true, extraBody: { enable_web_search: true } }] }
+  mocks.session.settings = { webBrowsing: true, temperature: 0.3 }
+  const onWebBrowsingChange = vi.fn()
+  render(panel({ sessionId: 'existing', providerId: 'local', modelId: 'local-chat', webBrowsingMode: true, onWebBrowsingChange }))
+  expect(screen.getByRole('switch', { name: 'Web Search' })).toBeChecked()
+  const nativeSwitch = screen.getByRole('switch', { name: 'Provider native search' })
+  expect(nativeSwitch).toBeChecked()
+  fireEvent.click(nativeSwitch)
+  await waitFor(() => expect(mocks.session.settings).toEqual({ webBrowsing: true, temperature: 0.3, customWebSearch: false }))
+  expect(onWebBrowsingChange).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('switch', { name: 'Web Search' }))
+  expect(onWebBrowsingChange).toHaveBeenCalledWith(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Web Search Settings' }))
+  expect(mocks.navigate).toHaveBeenCalledWith('/web-search')
 })

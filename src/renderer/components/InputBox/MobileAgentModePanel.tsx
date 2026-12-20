@@ -35,6 +35,7 @@ import {useKnowledgeBases} from '@/hooks/knowledge-base'
 import {Select} from '@mantine/core'
 import type { AgentModePanelHandle, AgentModePanelProps } from './AgentModePanel'
 import AgentModeStatusIcon from './AgentModeStatusIcon'
+import { ProviderModelSearchControl } from './ProviderModelSearchControl'
 
 export function isMobileWorkCapabilityAvailable(id: LocalWorkCapabilityId): boolean {
   if (id === 'photos') return true
@@ -103,10 +104,9 @@ const MobileAgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProp
   const webSearch = useSettingsStore((s) => s.extension.webSearch)
   const licenseKey = useSettingsStore((s) => s.licenseKey)
   const providerOptions = useSettingsStore(s => providerId ? s.providers?.[providerId] : undefined)
-  const usesNativeSearch = providerId !== 'venice' && Boolean(providerOptions?.models?.find(m => m.modelId === modelId)?.nativeWebSearch)
   const privacyModel=[...(providerOptions?.catalogModels||[]),...(providerOptions?.models||[])].find(m=>m.modelId===modelId)
   const veniceOptions = modelPrivacySettings(resolveVeniceSettings(providerOptions?.venice, providerOptions?.models?.find(m => m.modelId === modelId)?.veniceProfile, sessionId==='new'?draft.veniceProfile:header?.settings?.veniceProfile, sessionId==='new'?draft.veniceSecurity:header?.settings?.veniceSecurity),privacyModel?.vendorMetadata)
-  const webIssue = !usesNativeSearch && webBrowsingMode && getWebSearchConfigurationIssue(webSearch, licenseKey) !== null
+  const webIssue = webBrowsingMode && getWebSearchConfigurationIssue(webSearch, licenseKey) !== null
   const webProvider = WEB_SEARCH_PROVIDERS.find((p) => p.value === webSearch.provider)?.label ?? webSearch.provider
   const labels: Record<LocalWorkCapabilityId, string> = {
     photos: t('Photos'),
@@ -392,19 +392,19 @@ const MobileAgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProp
       </UnstyledButton>
       <Divider />
       {providerId==='venice'&&<VeniceSearchControl settings={veniceOptions} onOpen={()=>setPage('venice')} onEnabledChange={enabled=>{setSearchPermission(sessionId,'venice',enabled);if(sessionId==='new')setDraft(current=>({...current,veniceProfile:{...current.veniceProfile,webSearchEnabled:enabled}}));else void rendererApplication.sessions.updateSessionHeader(sessionId,current=>{if(!current)throw new Error('Session not found');return {...current,settings:{...current.settings,veniceProfile:{...current.settings?.veniceProfile,webSearchEnabled:enabled}}}}).catch(()=>toastActions.add(t('Failed to save settings')))}}/>}
-      <Text size="xs" c="dimmed">{ft('The Chatbox search tool and Venice model search have independent settings. The tool uses the provider selected here.')}</Text>
+      <ProviderModelSearchControl sessionId={sessionId} providerId={providerId} modelId={modelId}
+        sessionSettings={header?.settings} providerSettings={providerOptions} onOpenSettings={onClose} />
       <Group justify="space-between" wrap="nowrap">
         <Stack gap={2}>
           <Text size="sm">{t('Web Search')}</Text>
           <Text size="xs" c="dimmed">
-            {usesNativeSearch ? (providerId === 'venice' ? `Venice · ${veniceOptions.webSearch || 'off'}` : ft("Model parameters")) : webProvider}
+            {webProvider}
           </Text>
         </Stack>
         <Switch
           aria-label={String(t('Web Search'))}
-          checked={usesNativeSearch ? (providerId === 'venice' ? veniceOptions.webSearch !== 'off' && veniceOptions.webSearch !== undefined : true) : webBrowsingMode}
-          disabled={saving || (usesNativeSearch && providerId !== 'venice')}
-          onChange={(event) => usesNativeSearch ? setPage('venice') : onWebBrowsingChange(event.currentTarget.checked)}
+          checked={webBrowsingMode}
+          onChange={(event) => onWebBrowsingChange(event.currentTarget.checked)}
         />
       </Group>
       {webIssue && (
@@ -417,7 +417,7 @@ const MobileAgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProp
         size="xs"
         onClick={() => {
           onClose()
-          navigateToSettings(usesNativeSearch ? `/provider/${providerId}` : '/web-search')
+          navigateToSettings('/web-search')
         }}
       >
         {t('Web Search Settings')}

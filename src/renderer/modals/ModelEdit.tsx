@@ -37,6 +37,8 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
   const [extraBodyText, setExtraBodyText] = useState(props.model?.extraBody ? JSON.stringify(props.model.extraBody, null, 2) : '')
   const [extraBodyError, setExtraBodyError] = useState<string>()
   const [nativeWebSearch, setNativeWebSearch] = useState(props.model?.nativeWebSearch ?? false)
+  const [nativeSearchOn, setNativeSearchOn] = useState('')
+  const [nativeSearchOff, setNativeSearchOff] = useState('')
   const [modelId, setModelId] = useState(props.model?.modelId || '')
   const [nickname, setNickname] = useState(props.model?.nickname || '')
   const [capabilities, setCapabilities] = useState(props.model?.capabilities || [])
@@ -72,6 +74,8 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
     setExtraBodyText(props.model?.extraBody ? JSON.stringify(props.model.extraBody, null, 2) : '')
     setExtraBodyError(undefined)
     setNativeWebSearch(props.model?.nativeWebSearch ?? false)
+    setNativeSearchOn(props.model?.nativeWebSearchBody ? JSON.stringify(props.model.nativeWebSearchBody, null, 2) : '')
+    setNativeSearchOff(props.model?.nativeWebSearchOffBody ? JSON.stringify(props.model.nativeWebSearchOffBody, null, 2) : '')
     setSubscriptionEndpoint(props.model?.subscriptionEndpoint || (props.model?.type === 'image' ? 'image-tool' : 'responses'))
     setThinkingLevels(subscriptionReasoningEfforts(props.model).length ? subscriptionReasoningEfforts(props.model) : ['low', 'medium', 'high', 'xhigh', 'max'])
     setReasoningEffortOverride(props.model?.reasoningEffortOverride)
@@ -130,7 +134,12 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
       maxOutput,
       ...(isSubscription ? { subscriptionEndpoint: type === 'image' ? (subscriptionEndpoint === 'responses' ? 'image-tool' : subscriptionEndpoint) : 'responses', apiStyle: 'openai-responses' as const, vendorMetadata: { ...props.model?.vendorMetadata, codexReasoningEfforts: capabilities.includes('reasoning') ? thinkingLevels : [], catalogSource: 'manual' } } : {}),
       ...(props.providerId === 'venice' ? { veniceProfile } : {}),
-      ...(canEditExtraBody ? { extraBody: parseExtraBody(extraBodyText), ...(!isSubscription ? { nativeWebSearch } : {}) } : {}),
+      ...(canEditExtraBody ? { extraBody: parseExtraBody(extraBodyText) } : {}),
+      ...(customProvider && type === 'chat' ? {
+        nativeWebSearch,
+        nativeWebSearchBody: nativeWebSearch ? parseExtraBody(nativeSearchOn) : props.model?.nativeWebSearchBody,
+        nativeWebSearchOffBody: nativeWebSearch ? parseExtraBody(nativeSearchOff) : props.model?.nativeWebSearchOffBody,
+      } : {}),
     })
 
   const handleSave = () => {
@@ -317,12 +326,24 @@ const ModelEdit = NiceModal.create((props: { model?: ProviderModelInfo; provider
               onChange={(event) => { setExtraBodyText(event.currentTarget.value); setExtraBodyError(undefined) }}
               styles={{ input: { fontFamily: 'monospace' } }}
             />
-            {type === 'chat' && !isSubscription && <Checkbox
-              label={t('Use provider native web search')}
-              description={t('Configure search in the extra JSON. Chatbox search tools will not be sent.')}
-              checked={nativeWebSearch}
-              onChange={(event) => setNativeWebSearch(event.currentTarget.checked)}
-            />}
+            {type === 'chat' && customProvider && <>
+              <Checkbox
+                label={ft('Expose provider native search in chat')}
+                description={ft('Each chat can switch the model’s native search independently of Chatbox web search.')}
+                checked={nativeWebSearch}
+                onChange={(event) => setNativeWebSearch(event.currentTarget.checked)}
+              />
+              {nativeWebSearch && <>
+                <Textarea label={ft('Native search JSON when on')}
+                  description={ft('Place provider-specific search parameters here. The other model parameters stay in Extra request JSON.')}
+                  value={nativeSearchOn} onChange={(event) => setNativeSearchOn(event.currentTarget.value)}
+                  autosize minRows={2} maxRows={8} styles={{ input: { fontFamily: 'monospace' } }} />
+                <Textarea label={ft('Native search JSON when off')}
+                  description={ft('Optional. Use this if your provider requires an explicit value to disable search.')}
+                  value={nativeSearchOff} onChange={(event) => setNativeSearchOff(event.currentTarget.value)}
+                  autosize minRows={2} maxRows={8} styles={{ input: { fontFamily: 'monospace' } }} />
+              </>}
+            </>}
           </Stack>
         )}
 

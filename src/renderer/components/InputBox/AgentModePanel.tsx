@@ -76,6 +76,7 @@ import MCPStatus from '../mcp/MCPStatus'
 import { CommandApprovalOptions, WorkingDirectoryContent } from './AgentModeSettingsContent'
 import { AgentMemorySettingsContent, useAgentMemorySettings } from './AgentMemorySettings'
 import AgentModeStatusIcon from './AgentModeStatusIcon'
+import { ProviderModelSearchControl } from './ProviderModelSearchControl'
 import { getAgentModeUIState } from './agentModeState'
 import type { ComposerMenuLayout } from './composerTouchLayout'
 import {
@@ -233,10 +234,6 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
   const providerOptions = useSettingsStore((s) => providerId ? s.providers?.[providerId] : undefined)
   const privacyModel=[...(providerOptions?.catalogModels||[]),...(providerOptions?.models||[])].find(m=>m.modelId===modelId)
   const resolvedVenice = modelPrivacySettings(resolveVeniceSettings(providerOptions?.venice, providerOptions?.models?.find(m => m.modelId === modelId)?.veniceProfile, isNewSession ? draftVeniceProfile : currentSession?.settings?.veniceProfile, isNewSession ? draftVeniceSecurity : currentSession?.settings?.veniceSecurity),privacyModel?.vendorMetadata)
-  const usesNativeSearch = providerId !== 'venice' && Boolean(providerOptions?.models?.find((m) => m.modelId === modelId)?.nativeWebSearch)
-  const nativeSearchEnabled = providerId === 'venice'
-    ? Boolean((resolvedVenice.webSearch ?? 'off') !== 'off' || resolvedVenice.xSearch || resolvedVenice.webScraping)
-    : usesNativeSearch
   // Web Search state
   const hideChatbox=useSettingsStore(s=>s.hideChatboxProviders===true)
   const engine=useSettingsStore(s=>s.extension.webSearch.veniceSearchProvider||'brave')
@@ -249,7 +246,7 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
   const searxngBaseUrl = useSettingsStore((s) => s.extension.webSearch.searxngBaseUrl)
   const webSearchProviderLabel =
     WEB_SEARCH_PROVIDERS.find((p) => p.value === webSearchProvider)?.label ?? webSearchProvider
-  const webSearchConfigurationIssue = !usesNativeSearch && webBrowsingMode
+  const webSearchConfigurationIssue = webBrowsingMode
     ? getWebSearchConfigurationIssue(
         {
           provider: webSearchProvider,
@@ -681,6 +678,7 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
       py={6}
       tabIndex={0}
       role="button"
+      aria-label={targetPage === 'web-search' ? label : undefined}
       aria-expanded={active}
       aria-disabled={disabled}
       className={`rounded outline-none focus-visible:ring-2 focus-visible:ring-[var(--chatbox-tint-brand)] ${
@@ -784,10 +782,10 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
 
   // --- Sub-panel content ---
   const renderSubPanel = () => {
-    if (page === 'venice-search' || page === 'web-search' && usesNativeSearch) {
+    if (page === 'venice-search') {
       return <>
-        <SubPanelHeader title={t('Provider native search')} />
-        {providerId === 'venice' ? <Stack p="sm">{<VeniceProfileEditor options={providerOptions?.venice || {}} value={(isNewSession?draftVeniceProfile:currentSession?.settings?.veniceProfile) || {}} onChange={value => { if(isNewSession){setVeniceDraft(current=>({...current,veniceProfile:value}));return} void rendererApplication.sessions.updateSessionHeader(sessionId, current => { if (!current) throw new Error('Session not found'); return { ...current, settings: { ...current.settings, veniceProfile: value } } }) }} />}</Stack> : <Text size="sm" p="sm">{t('Search is configured in the selected model extra request JSON.')}</Text>}
+        <SubPanelHeader title={ft('Venice model search')} />
+        <Stack p="sm"><VeniceProfileEditor options={providerOptions?.venice || {}} value={(isNewSession?draftVeniceProfile:currentSession?.settings?.veniceProfile) || {}} onChange={value => { if(isNewSession){setVeniceDraft(current=>({...current,veniceProfile:value}));return} void rendererApplication.sessions.updateSessionHeader(sessionId, current => { if (!current) throw new Error('Session not found'); return { ...current, settings: { ...current.settings, veniceProfile: value } } }) }} /></Stack>
       </>
     }
     if (page === 'web-search') {
@@ -834,7 +832,7 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
             )
           })}
           {webSearchProvider==='venice'&&<Select comboboxProps={{withinPortal:false}} mx="sm" label={ft('Search engine through Venice')} value={engine} data={[{value:'brave',label:'Brave'},{value:'google',label:'Google'},{value:'exa',label:'Exa'}]} onChange={value=>{if(value)setSettings(draft=>{draft.extension.webSearch.veniceSearchProvider=value as 'brave'|'google'|'exa'})}}/>}
-          <Text size="xs" c="dimmed" p="sm">{ft('The Chatbox search tool and Venice model search have independent settings. The tool uses the provider selected here.')}</Text>
+          <Text size="xs" c="dimmed" p="sm">{ft('Chatbox web search uses the search provider selected here.')}</Text>
         </>
       )
     }
@@ -1089,6 +1087,8 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
             <Divider my={4} mx="sm" label={t('Built-in')} labelPosition="left" />
 
 {providerId==='venice'&&<VeniceSearchControl settings={resolvedVenice} onOpen={()=>setPage('venice-search')} onEnabledChange={enabled=>{setSearchPermission(sessionId,'venice',enabled);if(isNewSession)setVeniceDraft(current=>({...current,veniceProfile:{...current.veniceProfile,webSearchEnabled:enabled}}));else void rendererApplication.sessions.updateSessionHeader(sessionId,current=>{if(!current)throw new Error('Session not found');return {...current,settings:{...current.settings,veniceProfile:{...current.settings?.veniceProfile,webSearchEnabled:enabled}}}}).catch(()=>toastActions.add(t('Failed to save settings')))}}/>}
+            <ProviderModelSearchControl sessionId={sessionId} providerId={providerId} modelId={modelId}
+              sessionSettings={currentSession?.settings} providerSettings={providerOptions} onOpenSettings={onClose} />
             <ExtensionRow
               icon={
                 <IconWorldWww
@@ -1100,9 +1100,9 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
                   }
                 />
               }
-              label={usesNativeSearch ? t('Provider native search') : t('Web Search')}
+              label={t('Web Search')}
               subtitle={
-                usesNativeSearch ? (providerId === 'venice' ? `Venice · ${resolvedVenice.webSearch ?? 'off'}` : String(t('Model request JSON'))) : webSearchConfigurationIssue === 'chatbox-ai-sign-in'
+                webSearchConfigurationIssue === 'chatbox-ai-sign-in'
                   ? (t('Sign in required') ?? undefined)
                   : webSearchConfigurationIssue
                     ? (t('Setup required') ?? undefined)
@@ -1124,8 +1124,8 @@ const AgentModePanel = forwardRef<AgentModePanelHandle, AgentModePanelProps>(fun
                   >
                     <Switch
                       data-testid={TestId.chat.webSearchToggle}
-                      checked={usesNativeSearch ? nativeSearchEnabled : webBrowsingMode}
-                      disabled={usesNativeSearch && providerId !== 'venice'}
+                      aria-label={String(t('Web Search'))}
+                      checked={webBrowsingMode}
                       size="xs"
                       onChange={(e) => {
                         const enabled = e.currentTarget.checked

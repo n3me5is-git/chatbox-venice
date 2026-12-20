@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => {
     },
     licenseKey: '',
     memoryEnabled: true,
+    providers: {} as Record<string, import('@shared/types').ProviderSettings>,
     skills: {
       enabledSkillNames: [],
     },
@@ -228,6 +229,7 @@ beforeEach(() => {
   mocks.settingsState.extension.webSearch.tavilyApiKey = ''
   mocks.settingsState.licenseKey = ''
   mocks.settingsState.memoryEnabled = true
+  mocks.settingsState.providers = {}
   mocks.listMemoriesMock.mockImplementation(() => new Promise(() => {}))
   mocks.listCopilotMemoriesMock.mockImplementation(() => new Promise(() => {}))
   mocks.myCopilots.splice(0)
@@ -912,4 +914,30 @@ test('turns the global Venice-backed search off independently of the model searc
  view.rerender(<MantineProvider><AgentModePanel {...defaultProps} {...props} webBrowsingMode={false}/></MantineProvider>)
  expect((screen.getByTestId(TestId.chat.webSearchToggle) as HTMLInputElement).checked).toBe(false)
  expect((screen.getByLabelText('Enable Venice search for this chat') as HTMLInputElement).checked).toBe(true)
+})
+
+test('keeps enterprise gateway search independent of the Chatbox switch in a new chat', () => {
+  mocks.settingsState.providers.local = { models: [{ modelId: 'local-chat', nativeWebSearch: true, extraBody: { web_search: true } }] }
+  const onWebBrowsingChange = vi.fn()
+  renderPanel({ providerId: 'local', modelId: 'local-chat', onWebBrowsingChange })
+  const nativeSwitch = screen.getByRole<HTMLInputElement>('switch', { name: 'Provider native search' })
+  const globalSwitch = screen.getByTestId(TestId.chat.webSearchToggle) as HTMLInputElement
+  expect(nativeSwitch.checked).toBe(true)
+  expect(globalSwitch.checked).toBe(false)
+  fireEvent.click(nativeSwitch)
+  const updateDraft = mocks.uiState.setNewSessionState.mock.calls[0][0]
+  expect(updateDraft({ knowledgeCollectionIds: [-10] })).toEqual({ customWebSearch: false, knowledgeCollectionIds: [-10] })
+  expect(onWebBrowsingChange).not.toHaveBeenCalled()
+  fireEvent.click(globalSwitch)
+  expect(onWebBrowsingChange).toHaveBeenCalledWith(true)
+})
+
+test('places the subscription search override beside the global switch', () => {
+  mocks.settingsState.providers['openai-sub-unofficial'] = { subscriptionWebSearch: false }
+  renderPanel({ providerId: 'openai-sub-unofficial', modelId: 'subscription-model', webBrowsingMode: true })
+  const nativeSwitch = screen.getByRole<HTMLInputElement>('switch', { name: 'ChatGPT native web search' })
+  expect(nativeSwitch.checked).toBe(false)
+  expect((screen.getByTestId(TestId.chat.webSearchToggle) as HTMLInputElement).checked).toBe(true)
+  fireEvent.click(nativeSwitch)
+  expect(mocks.uiState.setNewSessionState.mock.calls[0][0]({})).toEqual({ subscriptionWebSearch: true })
 })

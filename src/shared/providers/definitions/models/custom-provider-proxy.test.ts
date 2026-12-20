@@ -1,4 +1,6 @@
 import type { ApiRequestOptions, ModelDependencies } from '@shared/types/adapters'
+import { tool } from 'ai'
+import { z } from 'zod'
 import type { SentryScope } from '@shared/utils/sentry_adapter'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ModelProviderType } from '../../../types'
@@ -55,6 +57,49 @@ describe('custom provider network compatibility', () => {
 
     expect(claude.options.useProxy).toBe(true)
     expect(gemini.options.useProxy).toBe(true)
+  })
+
+  it.each([
+    [undefined, false, true],
+    [false, false, false],
+    [false, true, false],
+    [true, false, true],
+    [true, true, true],
+  ])('sends independent custom and app search settings (%s, %s)', async (customWebSearch, chatboxSearch, expected) => {
+    const apiRequest = vi.fn(async (_options: ApiRequestOptions) => new Response(JSON.stringify({
+      id: 'chat-completion-test',
+      object: 'chat.completion',
+      created: 1,
+      model: 'remote-id',
+      choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    }), { headers: { 'content-type': 'application/json' } }))
+    const dependencies = createDependencies(apiRequest)
+    const config = {
+      settings: { customWebSearch, stream: false },
+      globalSettings: {} as CreateModelConfig['globalSettings'],
+      config: {} as CreateModelConfig['config'],
+      dependencies,
+      providerSetting: {},
+      formattedApiHost: 'http://127.0.0.1:8000/v1',
+      formattedApiPath: '',
+      model: {
+        modelId: 'local-alias',
+        capabilities: ['tool_use'],
+        nativeWebSearch: true,
+        extraBody: { model: 'remote-id', enable_web_search: true, settings: { reasoning: 'low' } },
+      },
+      effectiveApiKey: 'fixture-key',
+    } satisfies CreateModelConfig
+    const model = createCustomProviderModel(config, ModelProviderType.OpenAI, dependencies)
+    expect(model.usesNativeWebSearch).toBe(false)
+    const search = tool({ description: 'Search through Chatbox', inputSchema: z.object({ query: z.string() }) })
+    await model.chat([{ role: 'user', content: 'hello' }], { tools: chatboxSearch ? { web_search: search } : {} })
+
+    const payload = JSON.parse(String(apiRequest.mock.calls[0][0].body))
+    expect(payload).toMatchObject({ model: 'remote-id', enable_web_search: expected, settings: { reasoning: 'low' } })
+    expect(payload.tools?.map((row: { function: { name: string } }) => row.function.name) ?? [])
+      .toEqual(chatboxSearch ? ['web_search'] : [])
   })
 
   it('routes Custom Claude chat and model listing through useProxy', async () => {

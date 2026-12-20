@@ -15,6 +15,7 @@ import type { VeniceCharge } from '../venice-billing'
 export interface ModelInterface {
   name: string
   modelId: string
+  /** The transport cannot also expose Chatbox web search tools. */
   readonly usesNativeWebSearch?: boolean
   /**
    * Resolved API family of this model instance. getModel() stamps it from the provider
