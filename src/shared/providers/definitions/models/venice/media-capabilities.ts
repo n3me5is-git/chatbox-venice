@@ -24,9 +24,38 @@ export function isSoundEffectsModel(model?: MediaCatalogItem) {
   if (/^(music|song|speech|tts|voice)$/.test(category)) return false
   return model?.id === 'mmaudio-v2-text-to-audio' || /sound[-_ ]effects?|\bsfx\b/i.test(`${model?.id || ''} ${spec?.name || ''}`)
 }
+// The Venice catalog classifies Muse Reference as image-to-video and omits its audio support.
+export function museVideoMode(id?: string) {
+  switch (id) {
+    case 'muse-video-2-reference-to-video': return 'reference'
+    case 'muse-video-2-video-to-video': return 'edit'
+    case 'muse-video-2-extend-video': return 'extend'
+  }
+}
+
+export function videoQuoteDurations(model: string, source?: number, clips: number[] = []) {
+  const mode = museVideoMode(model)
+  const total = clips.reduce((sum, seconds) => sum + seconds, 0)
+  if (mode === 'edit' || mode === 'extend') {
+    if (!source || !Number.isFinite(source) || source <= 0) throw Error('Provide input_duration in seconds or attach a source video.')
+    if (mode === 'edit' && [source, ...clips].some(seconds => !Number.isFinite(seconds) || seconds < 4)) {
+      throw Error('Each Muse Video 2 Edit clip must last at least 4 seconds.')
+    }
+    if (source + total > 30) throw Error('Muse Video 2 accepts up to 30 seconds of input video including the source.')
+    return { input_duration: source, ...(total ? { reference_video_total_duration: total } : {}) }
+  }
+  return total ? { reference_video_total_duration: total } : {}
+}
+
 export function videoInputs(model?: MediaCatalogItem) {
   const c = model?.model_spec?.constraints || {}; const caps = model?.model_spec?.capabilities || {}
   const id = model?.id || ''; const type = String(c.model_type || '')
+  const muse = museVideoMode(id)
+  if (muse) return {
+    start: false, end: false, references: muse === 'reference', video: muse !== 'reference',
+    referenceVideos: muse === 'edit', referenceAudio: muse === 'reference',
+    audioInput: false, audio: c.audio_configurable === true,
+  }
   const declared=(...values:unknown[])=>values.find((value):value is boolean=>typeof value==='boolean')
   const references = declared(c.supports_reference_images,caps.supportsReferenceImages)??/reference-to-video|omni-reference|recast/.test(id)
   const start = !references && (declared(c.image_input,caps.supportsImageInput)??type==='image-to-video')
@@ -51,6 +80,10 @@ export function videoWorkflows(model:MediaCatalogItem):VideoWorkflow[]{
   return workflows
 }
 export function videoReferenceLimits(model?:MediaCatalogItem){
+  const muse = museVideoMode(model?.id)
+  if (muse === 'reference') return { images: 20, videos: 0, audio: 5, seconds: undefined }
+  if (muse === 'edit') return { images: 0, videos: 4, audio: 0, seconds: 30 }
+  if (muse === 'extend') return { images: 0, videos: 0, audio: 0, seconds: undefined }
   if(model?.id.startsWith('seedance-2-5-'))return {images:30,videos:10,audio:10,seconds:30}
   if(model?.id.startsWith('seedance-2-0-'))return {images:9,videos:3,audio:3,seconds:15}
   return {images:4,videos:4,audio:4,seconds:undefined}
@@ -175,7 +208,8 @@ export function musicOptions(model: MediaCatalogItem | undefined, value: { secon
     ...(s?.supports_language_code === true && value.language && value.language !== 'auto' ? { language_code: value.language } : {}) }
 }
 export function validateMediaRequest(kind: MediaKind, body: Record<string, unknown>, model?: MediaCatalogItem) {
-  const s = model?.model_spec; if (!s) return
+  if (!model) return
+  const s = model.model_spec ?? {}; if (!model.model_spec && !museVideoMode(model.id)) return
   if (kind === 'speech' && model.type === 'tts' && body.voice !== undefined) {
     const voice = body.voice
     if (typeof voice !== 'string' || !voice.trim() || voice.length > 200 ||
@@ -213,6 +247,13 @@ export function validateMediaRequest(kind: MediaKind, body: Record<string, unkno
     if(inputs.references&&!visualReferences)throw new Error('Add a reference image or video for this model.')
     if(Array.isArray(body.reference_audio_urls)&&body.reference_audio_urls.length&&!visualReferences)throw new Error('Reference audio needs a reference image or video.')
     const limits=videoReferenceLimits(model)
+    if (museVideoMode(model.id)) {
+      for (const [field, max] of [['reference_image_urls', limits.images], ['reference_audio_urls', limits.audio], ['reference_video_urls', limits.videos]] as const) {
+        const urls = body[field]
+        if (urls !== undefined && (!Array.isArray(urls) || !urls.length || urls.length > max ||
+          urls.some(url => typeof url !== 'string' || !url.trim()))) throw Error(field + ': expected 1–' + max + ' valid references')
+      }
+    }
     if(model.id.startsWith('seedance-2-'))for(const [key,max]of [['reference_image_urls',limits.images],['reference_video_urls',limits.videos],['reference_audio_urls',limits.audio]] as const)if(Array.isArray(body[key])&&(body[key] as unknown[]).length>max)throw new Error('Too many references for this model. Check the model details.')
     if(body.omni_reference_task_type!==undefined&&(!seedanceReferenceModel(model)||!model.id.startsWith('seedance-2-5-')||!['auto','reference','edit','extend'].includes(String(body.omni_reference_task_type))))throw new Error('This model does not support the selected video workflow.')
     if(body.omni_reference_task_type==='edit'&&(!sourceMatched||(body.reference_video_urls as unknown[]).length!==1))throw new Error('Video editing requires one source video.')

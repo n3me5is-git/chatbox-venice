@@ -100,7 +100,7 @@ export function ApplicationMCPSettings(){
       description={ft('Clients can send queries to Brave, Google or Exa through Venice. Search may incur charges.')}
       checked={veniceSearch} disabled={busy} onChange={event=>setVeniceSearch(event.currentTarget.checked)}/>}
     {canUseVenice && permissions.venice && privacy === 'auto' && <Checkbox label={ft('Expose direct Venice API requests')}
-      description={ft('Clients can use the raw MCP tool or the local HTTP URL with curl. Automatic Studio approval also applies to raw writes.')}
+      description={ft('Enable venice_raw for JSON and venice_raw_transport for HTTP. Workspace attachments require file read permission. Automatic Studio approval also applies to raw writes.')}
       checked={veniceRaw} disabled={busy} onChange={event => setVeniceRaw(event.currentTarget.checked)} />}
     {mode!=='router'&&permissions.forwardMCP&&<Alert color="yellow">{ft('Forwarded MCP services keep their own permissions. Shadow cleanup cannot remove files or data they save outside Chatbox.')}</Alert>}
     {mode==='full'&&<Checkbox label={ft('Create, configure and permanently delete chats')} checked={manage} onChange={event=>setManage(event.currentTarget.checked)}/>}

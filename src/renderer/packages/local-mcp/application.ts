@@ -1,4 +1,4 @@
-import {applicationStudioTool, applicationVoiceLibraryTool} from './studio'
+import {studioSourceFile, dataURL, applicationStudioTool, applicationVoiceLibraryTool} from './studio'
 import { callVeniceRaw, veniceRawDescription, veniceRawInput, veniceRawReview } from '@shared/providers/definitions/models/venice/raw-api'
 import { veniceConfiguration } from '@/packages/venice/service'
 import {uploadMCPFile,mcpUploadSchema,cleanupMCPUploads} from './uploads'
@@ -32,6 +32,14 @@ const veniceHttpMetadata = z.object({
   method: z.enum(veniceHttpMethods), path: z.string().max(300), query: z.string().max(16_000),
   contentType: z.string().max(1024).optional(), bytes: z.number().int().min(0).max(veniceHttpVideoJsonMaxBytes),
 }).strict()
+const resource = z.string().min(1).max(1024)
+const rawWorkspaceInput = veniceRawInput.extend({
+  path: veniceRawInput.shape.path.optional(),
+  endpoint: veniceRawInput.shape.path.optional().describe('Alias for path. Specify exactly one of path or endpoint.'),
+  sessionId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/).optional(),
+  files: z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/), z.union([resource, z.array(resource).min(1).max(50)]))
+    .optional().describe('JSON field to workspace path or app_resources ID, or ordered array of paths/IDs. Requires file read permission and sessionId outside router mode.'),
+})
 const idSchema=z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)
 const optionsSchema=z.object({provider:z.string().min(1).max(128).optional(),modelId:z.string().min(1).max(256).optional(),temperature:z.number().min(0).max(2).optional(),topP:z.number().min(0).max(1).optional(),maxTokens:z.number().int().min(1).max(128000).optional(),contextTokenLimit:z.number().int().min(1024).max(10000000).optional(),webBrowsing:z.boolean().optional(),veniceToolsEnabled:z.boolean().optional(),providerOptionsByModel:z.record(z.string(),z.unknown()).optional(),multiAgent:MultiAgentPolicySchema.optional()}).strict()
 async function live(grant:LocalMCPGrant,signal?:AbortSignal,lockSafe=false){
@@ -284,12 +292,24 @@ function appTools(grant:LocalMCPGrant,signal:AbortSignal,locked=false):ToolSet{
       }),
     }),
     venice_raw: tool({
-      description: veniceRawDescription + ' For larger files and streaming, call venice_raw_transport and use the returned HTTP base URL.',
-      inputSchema: veniceRawInput,
+      description: veniceRawDescription + ' Set files to {"video_url":"input/source.mp4","reference_video_urls":["input/scene.mp4"]} to inject workspace media as data URLs into JSON. Use app_resources to reuse generated files. For larger files and streaming, call venice_raw_transport and use the returned HTTP base URL.',
+      inputSchema: rawWorkspaceInput,
       execute: async input => {
         const config = veniceConfiguration()
         if (!config.apiKey || config.options.enabled === false) throw Error('Configure and enable Venice first')
-        const detail = veniceRawReview(input)
+        const { files, sessionId, endpoint, path, ...payload } = input
+        if (!!path === !!endpoint) throw Error('Specify exactly one of path or endpoint')
+        const wire = { ...payload, path: path ?? endpoint! }
+        if (files) {
+          if (!grant.permissions.readFiles || veniceHttpReadOnly(input.method) || input.multipart ||
+            !input.body || typeof input.body !== 'object' || Array.isArray(input.body) || !Object.keys(files).length) {
+            throw Error('Workspace references require file read permission and a JSON object for a write')
+          }
+          for (const key of Object.keys(files)) {
+            if (key in input.body) throw Error('Duplicate or reserved file field: ' + key)
+          }
+        }
+        const detail = (files ? 'Workspace files: ' + JSON.stringify(files) + '\n' : '') + veniceRawReview(wire)
         const run = async () => {
           if (!veniceHttpReadOnly(input.method) && !app.automaticStudio) {
             if (locked) throw Error('Unlock Chatbox to approve direct Venice API requests')
@@ -301,7 +321,26 @@ function appTools(grant:LocalMCPGrant,signal:AbortSignal,locked=false):ToolSet{
           await live(grant, signal)
           const current = veniceConfiguration()
           if (current.apiKey !== config.apiKey || current.options.enabled === false) throw Error('Venice configuration changed; review a new request')
-          return callVeniceRaw(input, config.apiKey, signal)
+          if (files) {
+            const id = grant.application!.mode === 'router' ? await defaultContext(grant, signal) : sessionId
+            if (!id) throw Error('A sessionId is required')
+            await authorized(grant, id, signal)
+            const body = { ...wire.body as Record<string, unknown> }
+            let bytes = 0
+            for (const [field, selection] of Object.entries(files)) {
+              const urls: string[] = []
+              for (const ref of Array.isArray(selection) ? selection : [selection]) {
+                const file = await studioSourceFile(grant, id, ref, signal)
+                bytes += file.size
+                if (bytes > 50 * 1024 * 1024) throw Error('Workspace attachments exceed 50 MiB')
+                urls.push(await dataURL(file))
+              }
+              body[field] = Array.isArray(selection) ? urls : urls[0]
+            }
+            await authorized(grant, id, signal)
+            wire.body = body
+          }
+          return callVeniceRaw(wire, config.apiKey, signal, fetch, !!files)
         }
         if (veniceHttpReadOnly(input.method)) return run()
         if (!input.request_id) throw Error('A stable request_id is required for raw writes')
@@ -425,7 +464,7 @@ export async function handleApplicationMCP(request:LocalMCPRequest,signal:AbortS
   const validated=await asSchema(member.inputSchema).validate?.(request.arguments||{})
   if(!validated?.success)throw Error('Invalid application tool arguments')
   const input=validated.value as Record<string,unknown>,destructive=request.name==='app_cleanup'||request.name==='app_contexts'&&input.action==='delete'
-  const catalogRequest = ['venice_voice_library', 'venice_raw', 'venice_raw_transport'].includes(request.name) ||
+  const catalogRequest = ['venice_voice_library', 'venice_raw_transport'].includes(request.name) || request.name === 'venice_raw' && !input.files ||
     request.name === 'venice_studio' && ['catalog', 'describe', 'voices'].includes(String(input.action))
   const target=request.name==='app_cleanup'||isLocalMCPVeniceSearch(request.name)||catalogRequest?undefined:grant.application!.mode==='router'?await defaultContext(grant,signal):typeof input.sessionId==='string'?input.sessionId:undefined
   if(target)await authorized(grant,target,signal,request.name==='app_resources')

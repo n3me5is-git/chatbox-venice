@@ -22,7 +22,7 @@ import ElevenLabsVoiceLibrary from './ElevenLabsVoiceLibrary'
 import { TopazVideoFields } from './TopazVideoFields'
 import { topazVideoControls, topazVideoOptions } from '@shared/providers/definitions/models/venice/topaz-video'
 import { supportsElevenLabsLibrary, type PublicVoice } from '@shared/providers/definitions/models/venice/voice-library'
-import { acceptsVideoMedia, audioQueueCapabilities, supportsMediaKind, musicDuration, musicOptions, videoInputs, videoWorkflows, videoWorkflowRequest, videoReferenceLimits, seedanceReferenceModel, type VideoWorkflow } from '@shared/providers/definitions/models/venice/media-capabilities'
+import { acceptsVideoMedia, audioQueueCapabilities, supportsMediaKind, musicDuration, musicOptions, videoInputs, videoWorkflows, videoWorkflowRequest, videoReferenceLimits, museVideoMode, videoQuoteDurations, seedanceReferenceModel, type VideoWorkflow } from '@shared/providers/definitions/models/venice/media-capabilities'
 import { Accordion, Alert, Badge, Box, Button, Checkbox, Code, Flex, Group, Loader, NumberInput, Paper, SegmentedControl, Select, ScrollArea, SimpleGrid, Slider, Stack, Text, Textarea, TextInput, ThemeIcon, Title } from '@mantine/core'
 import { IconHistory, IconMicrophone, IconMusic, IconPlayerPlay, IconRefresh, IconVideo, IconWaveSine } from '@tabler/icons-react'
 import { useEffect,useMemo,useRef, useState,useSyncExternalStore } from 'react'
@@ -105,6 +105,7 @@ export function VeniceStudio({ service, options, openSettings, initialKind, hide
   const audioOptions = selected?.type === 'music' ? audioQueueCapabilities(selected) : undefined
   const videoSupport = videoInputs(selected); const music = musicDuration(selected); const spec = selected?.model_spec
   const referenceLimits=videoReferenceLimits(selected)
+  const muse = museVideoMode(selected?.id)
   const editingReferences=videoWorkflow==='edit'&&seedanceReferenceModel(selected)
   const voices = voiceChoices(selected, ft); const formats = audioFormats(selected)
   const durations = supportedValues(selected, 'durations', 'duration', 'durationOptions').map(value => /^\d+$/.test(value) ? value + 's' : value)
@@ -125,14 +126,14 @@ export function VeniceStudio({ service, options, openSettings, initialKind, hide
     setModel(id); setVoice(choices.some(voice => voice.value === item?.model_spec?.default_voice) ? item!.model_spec!.default_voice! : choices[0]?.value || '')
     setNegativePrompt(''); setStylePrompt(''); setExtra('')
     setEnhancementOptions({})
-    setFormat('auto'); setSpeed(1); setAudio(false); setAspect(''); setResolution(''); setInstrumental(false); setLyrics(''); setLoop(false); setOptimizer(false); setSeconds(musicDuration(item).default ?? musicDuration(item).choices[0] ?? musicDuration(item).min)
+    setFormat('auto'); setSpeed(1); setAudio(false); setAspect(id.startsWith('muse-video-2-') ? '16:9' : ''); setResolution(''); setInstrumental(false); setLyrics(''); setLoop(false); setOptimizer(false); setSeconds(musicDuration(item).default ?? musicDuration(item).choices[0] ?? musicDuration(item).min)
     const values = supportedValues(item, 'durations', 'duration', 'durationOptions'); setDuration(values[0] ? /^\d+$/.test(values[0]) ? values[0] + 's' : values[0] : '5s')
   }
   useEffect(() => {
     let live = true
     const refresh = () => { void service.list().then(items => { if (live) setRecords(items) }).catch(e => { if (live) setError(String(e)) }) }
     refresh(); const unsubscribe = service.subscribe(refresh)
-    void service.cachedCatalog?.().then(items => { if (live) setCatalog(items) }).catch(() => {})
+    void service.cachedCatalog?.().then(items => { if (live && items.length) setCatalog(items) }).catch(() => {})
     return () => { live = false; unsubscribe() }
   }, [service,privacyRevision])
   useEffect(() => {
@@ -148,19 +149,21 @@ export function VeniceStudio({ service, options, openSettings, initialKind, hide
     ...(language !== 'auto' && !model.includes('kokoro') ? { language: /qwen|minimax/i.test(model) ? fullLanguages[language] : language } : {}),
     ...(speechSupportsStylePrompt(selected) && stylePrompt.trim() ? { prompt: stylePrompt.trim() } : {}) })
   const input = async (references = true) => {const signal=operation.current?.signal;const durationSeconds=kind==='voice-conversion'&&file?await voiceFileDuration(file,signal):undefined;if(durationSeconds!==undefined)validateVoiceDuration(durationSeconds,0,Number(spec?.max_source_audio_duration_seconds||300));const workflow=kind==='video'?videoWorkflowRequest(selected,videoWorkflow,prompt):{prompt,options:{}};
+    const sourceDuration = kind === 'video' && sourceVideo && (muse === 'edit' || muse === 'extend')
+      ? await videoFileDuration(sourceVideo, signal) : undefined
     const clipDurations=kind==='video'?await Promise.all(referenceVideos.map(file=>videoFileDuration(file,signal))):[];
-    if(referenceLimits.seconds&&clipDurations.some(seconds=>seconds<2||seconds>referenceLimits.seconds!)||referenceLimits.seconds&&clipDurations.reduce((a,b)=>a+b,0)>referenceLimits.seconds)throw new Error(ft('Reference clips exceed this model’s duration limits. Check the model details.'));
-    const totalClipDuration=clipDurations.reduce((a,b)=>a+b,0);
+    if(!muse && (referenceLimits.seconds&&clipDurations.some(seconds=>seconds<2||seconds>referenceLimits.seconds!)||referenceLimits.seconds&&clipDurations.reduce((a,b)=>a+b,0)>referenceLimits.seconds))throw new Error(ft('Reference clips exceed this model’s duration limits. Check the model details.'));
+    const timing = kind === 'video' ? videoQuoteDurations(model, sourceDuration, clipDurations) : {}
     if(references&&kind==='video'&&[image,endImage,sourceVideo,audioFile,...referenceImages,...referenceVideos,...referenceAudio].reduce((sum,file)=>sum+(file?.size||0)*4/3,0)+prompt.length>34*1024*1024)throw new Error(ft('The video request is too large. Use smaller reference files.'));
     return { kind, model, prompt:enhancement && !enhancement.prompt ? '' : workflow.prompt, file: file || undefined,protection:saveProtected?'app':undefined,signal,durationSeconds, options: {
     ...(kind==='voice-conversion'&&!references&&durationSeconds!==undefined?{duration_seconds:Math.ceil(durationSeconds)}:{}),
     ...(kind === 'speech' ? speechOptions() : {}), ...(kind === 'voice-conversion' ? { voice: selectedVoice || spec?.default_voice, ...(spec?.supports_background_noise_removal === true ? { remove_background_noise: instrumental } : {}) } : {}), ...(kind === 'transcription' && language !== 'auto' ? { language } : {}),
-    ...(kind === 'video' ? { ...(enhancement ? topazVideoOptions(selected, enhancementOptions) : { duration }), ...(aspect ? { aspect_ratio: aspect } : {}), ...(!enhancement && resolution ? { resolution } : {}), ...(videoSupport.audio ? { audio } : {}), ...(references && videoSupport.start && image ? { image_url: await imageDataUrl(image) } : {}), ...(references && videoSupport.end && endImage ? { end_image_url: await imageDataUrl(endImage) } : {}), ...(references && videoSupport.references && referenceImages.length ? { reference_image_urls: await Promise.all(referenceImages.map(imageDataUrl)) } : {}), ...(videoSupport.video && !editingReferences && sourceVideo ? { video_url: await mediaFileDataUrl(sourceVideo, 'video') } : {}), ...(references && videoSupport.referenceVideos && referenceVideos.length ? { reference_video_urls: await Promise.all(referenceVideos.map(file => mediaFileDataUrl(file, 'video'))) } : {}), ...(references && videoSupport.referenceAudio && referenceAudio.length ? { reference_audio_urls: await Promise.all(referenceAudio.map(file => mediaFileDataUrl(file, 'audio'))) } : {}), ...(references && videoSupport.audioInput && audioFile ? { audio_url: await mediaFileDataUrl(audioFile, 'audio') } : {}) } : {}),
+    ...(kind === 'video' ? { ...(enhancement ? topazVideoOptions(selected, enhancementOptions) : { duration }), ...(aspect ? { aspect_ratio: aspect } : {}), ...(!enhancement && resolution ? { resolution } : {}), ...(videoSupport.audio ? { audio } : {}), ...(references && videoSupport.start && image ? { image_url: await imageDataUrl(image) } : {}), ...(references && videoSupport.end && endImage ? { end_image_url: await imageDataUrl(endImage) } : {}), ...(references && videoSupport.references && referenceImages.length ? { reference_image_urls: await Promise.all(referenceImages.map(imageDataUrl)) } : {}), ...((references || !muse) && videoSupport.video && !editingReferences && sourceVideo ? { video_url: await mediaFileDataUrl(sourceVideo, 'video') } : {}), ...(references && videoSupport.referenceVideos && referenceVideos.length ? { reference_video_urls: await Promise.all(referenceVideos.map(file => mediaFileDataUrl(file, 'video'))) } : {}), ...(references && videoSupport.referenceAudio && referenceAudio.length ? { reference_audio_urls: await Promise.all(referenceAudio.map(file => mediaFileDataUrl(file, 'audio'))) } : {}), ...(references && videoSupport.audioInput && audioFile ? { audio_url: await mediaFileDataUrl(audioFile, 'audio') } : {}) } : {}),
     ...((kind === 'music' || kind === 'sound-effects') ? musicOptions(selected, { seconds: Number(seconds), instrumental, lyrics, loop, optimizer, voice: selectedVoice, speed, language }) : {}),
     ...(kind==='video' && videoSupportsNegativePrompt(selected) && negativePrompt.trim() ? { negative_prompt: negativePrompt.trim() } : {}),
     ...parseExtraBody(extra), ...(kind==='video'?workflow.options:{}),
     ...(references && hasAudioReferences && audioOptions?.references ? { reference_audio_urls: await audioReferenceURLs(audioReferences, audioOptions.references, signal) } : {}),
-    ...(!references&&kind==='video'&&totalClipDuration>0?{reference_video_total_duration:totalClipDuration}:{}),
+    ...(!references ? timing : {}),
   } }}
   const missingVideoSource=kind==='video'&&!!selected&&((videoSupport.start&&!image)||(videoSupport.video&&!videoSupport.references&&!sourceVideo)||(videoSupport.references&&!referenceImages.length&&!referenceVideos.length)||(editingReferences&&referenceVideos.length!==1)||((spec?.constraints?.requires_end_image===true||/first-last|first-and-last|start-end|transition/.test(model))&&videoSupport.end&&!endImage));
   const lyricsRule = audioOptions?.lyrics
@@ -242,10 +245,11 @@ export function VeniceStudio({ service, options, openSettings, initialKind, hide
         {videoSupport.end && <FileInput cropImages label={ft("End frame")} accept="image/png,image/jpeg,image/webp" value={endImage} onChange={setEndImage} clearable />}
         {videoSupport.references && <FileInput cropImages multiple label={ft("Reference images")} description={ft('Up to {{count}} reference images. Check the model details for additional limits.',{count:referenceLimits.images})} accept="image/png,image/jpeg,image/webp" value={referenceImages} onChange={setReferenceImages} clearable />}
         {videoSupport.video && !editingReferences && <FileInput label={ft(enhancement ? "Video to enhance" : "Video to edit or extend")} description={ft("MP4, MOV or WebM. The complete request must be under 34 MB.")} accept="video/mp4,video/quicktime,video/webm" value={sourceVideo} onChange={setSourceVideo} clearable />}
+        {muse === 'edit' && <Text size="xs" c="dimmed">{ft('Add up to four more videos. The source and references together can last up to 30 seconds.')}</Text>}
         {videoSupport.referenceVideos && (editingReferences
           ? <FileInput label={ft('Video to edit or extend')} description={ft('Choose one source video.')} accept="video/mp4,video/quicktime" value={referenceVideos[0] ?? null} onChange={file => setReferenceVideos(file ? [file] : [])} clearable />
           : <FileInput multiple label={ft('Reference videos')} description={ft('Up to {{count}} reference clips. Check duration and limits in the model details.', { count: referenceLimits.videos })} accept="video/mp4,video/quicktime" value={referenceVideos} onChange={setReferenceVideos} clearable />)}
-        {videoSupport.referenceAudio && <FileInput multiple label={ft("Reference audio")} description={ft("WAV or MP3; attach at least one reference image or video.")} accept="audio/wav,audio/mpeg" value={referenceAudio} onChange={setReferenceAudio} clearable />}
+        {videoSupport.referenceAudio && <FileInput multiple label={ft("Reference audio")} description={muse === 'reference' ? ft('Up to 5 voice or music clips with a reference image. Only the first 30 seconds of each clip are used.') : ft("WAV or MP3; attach at least one reference image or video.")} accept="audio/wav,audio/mpeg" value={referenceAudio} onChange={setReferenceAudio} clearable />}
         {videoSupport.audioInput && <FileInput label={ft("Audio to use in the video")} accept="audio/wav,audio/mpeg" value={audioFile} onChange={setAudioFile} clearable />}
         {videoSupport.audio && <Checkbox label={ft("Generate video audio")} checked={audio} onChange={e => setAudio(e.currentTarget.checked)} />}
       </>}
@@ -269,7 +273,7 @@ export function VeniceStudio({ service, options, openSettings, initialKind, hide
       </Stack></Accordion.Panel></Accordion.Item></Accordion>
       {quote && <Paper p="sm" radius="md" bg="var(--mantine-color-blue-light)"><Text role="status">{ft("Estimated cost from Venice:")}<strong>{quote}</strong></Text></Paper>}
       {missingVideoSource&&<Text size="sm" c="dimmed">{ft('Add the required source media before generating.')}</Text>}
-      <Group justify="space-between"><Text size="xs" c="dimmed" maw={480}>{ft("Content is sent to Venice and saved on this device. Generation may incur a cost.")}</Text><Group>{(['video', 'music', 'sound-effects','voice-conversion'].includes(kind)||kind==='speech'&&selected?.type==='music') && <Button variant="default" disabled={!enabled || !model || unavailableModel || busy || enhancement&&!sourceVideo || kind==='voice-conversion'&&!file || (kind === 'video' && !enhancement && !duration)} onClick={() => void run(async () => setQuote(quoteLabel(await service.quote(await input(false)), i18n.resolvedLanguage || i18n.language || "en")))}>{ft("Show cost")}</Button>}<Button disabled={!ready || busy || (kind === 'video' && !enhancement && !duration)} loading={busy} onClick={() => void run(async () => { await service.start(await input()) })}>{ft(enhancement ? "Enhance video" : actions[kind])}</Button></Group></Group>
+      <Group justify="space-between"><Text size="xs" c="dimmed" maw={480}>{ft("Content is sent to Venice and saved on this device. Generation may incur a cost.")}</Text><Group>{(['video', 'music', 'sound-effects','voice-conversion'].includes(kind)||kind==='speech'&&selected?.type==='music') && <Button variant="default" disabled={!enabled || !model || unavailableModel || busy || (enhancement || muse === 'edit' || muse === 'extend')&&!sourceVideo || kind==='voice-conversion'&&!file || (kind === 'video' && !enhancement && !duration)} onClick={() => void run(async () => setQuote(quoteLabel(await service.quote(await input(false)), i18n.resolvedLanguage || i18n.language || "en")))}>{ft("Show cost")}</Button>}<Button disabled={!ready || busy || (kind === 'video' && !enhancement && !duration)} loading={busy} onClick={() => void run(async () => { await service.start(await input()) })}>{ft(enhancement ? "Enhance video" : actions[kind])}</Button></Group></Group>
     </Stack></Paper>
     {(!hideTabs || !historyOpen) && historySection(false)}
     <Text size="xs" c="dimmed">{ft("Audio, video and music do not use E2EE. Stopping the wait may not cancel the job or its cost on Venice.")}</Text>

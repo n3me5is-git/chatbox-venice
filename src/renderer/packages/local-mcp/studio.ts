@@ -4,7 +4,9 @@ import {localMCPBackgroundAllowed,localMCPBackgroundStudio,localMCPObservation,t
 import {ModelProviderEnum} from '@shared/types'
 import {assertImageToolOptions,assertMediaToolOptions} from '@shared/providers/definitions/models/venice/call-options'
 import {privacyAllowed} from '@shared/providers/definitions/models/venice/privacy'
-import {audioQueueCapabilities,mediaCategory,supportsMediaKind,validateAudioQuote,validateMediaRequest} from '@shared/providers/definitions/models/venice/media-capabilities'
+import {isRagInternal} from '@shared/session-rag-policy'
+import { videoFileDuration } from '@/packages/video-file'
+import {audioQueueCapabilities,museVideoMode,videoQuoteDurations,mediaCategory,supportsMediaKind,validateAudioQuote,validateMediaRequest} from '@shared/providers/definitions/models/venice/media-capabilities'
 import {mediaEnabled} from '@shared/providers/definitions/models/venice/media'
 import {elevenVoiceId, fetchPublicVoicePreview, searchPublicVoices, supportsElevenLabsLibrary, voiceLibraryFilters} from '@shared/providers/definitions/models/venice/voice-library'
 import {topazVideoControls} from '@shared/providers/definitions/models/venice/topaz-video'
@@ -100,7 +102,7 @@ export function applicationVoiceLibraryTool(grant: LocalMCPGrant, signal: AbortS
   })
 }
 
-const references=z.object({image_url:z.string().optional(),end_image_url:z.string().optional(),reference_image_urls:z.array(z.string()).max(16).optional(),video_url:z.string().optional(),reference_video_urls:z.array(z.string()).max(8).optional(),reference_audio_urls:z.array(z.string()).max(8).optional(),audio_url:z.string().optional()}).strict()
+const references=z.object({image_url:z.string().optional(),end_image_url:z.string().optional(),reference_image_urls:z.array(z.string()).max(50).optional(),video_url:z.string().optional(),reference_video_urls:z.array(z.string()).max(10).optional(),reference_audio_urls:z.array(z.string()).max(10).optional(),audio_url:z.string().optional()}).strict()
 const imageIsRunning = (status: string) => status === 'pending' || status === 'generating'
 function waitForImagePoll(ms: number, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -116,15 +118,19 @@ function waitForImagePoll(ms: number, signal: AbortSignal) {
     signal.addEventListener('abort', abort, { once: true })
   })
 }
-async function file(grant:LocalMCPGrant,id:string,path:string,signal:AbortSignal){
+export async function studioSourceFile(grant:LocalMCPGrant,id:string,path:string,signal:AbortSignal){
   if (!grant.permissions.readFiles) throw Error('Reading workspace input files is not allowed by this endpoint')
-  const item=(await listSessionResources(id,signal)).items.find(item=>item.path===path);if(!item)throw Error('Input file is not in this workspace')
+  if ((await sessionFiles.index(id)).toolsEnabled === false) throw Error('Session workspace tools are disabled')
+  const rows = (await listSessionResources(id,signal)).items.filter(item => !isRagInternal(item.path) && (item.path === path || item.id === path))
+  if (rows.length !== 1) throw Error('Choose a unique workspace path or resource ID')
+  const item = rows[0]
   if(item.bytes!==undefined&&item.bytes>25*1024*1024)throw Error('Studio input file exceeds 25 MB')
   const vault=vaultRuntimeFor(platform),header=item.key?await vault.assets.header(item.key):null
-  if(header){if(header.bytes>25*1024*1024)throw Error('Studio input file exceeds 25 MB');const chunks:Uint8Array<ArrayBuffer>[]=[];const type=item.origin==='image'?(await vault.assets.info(header)).mime:item.mime;try{for await(const chunk of vault.assets.read(item.key!)){signal.throwIfAborted();await vault.projects.assertSession(id);chunks.push(chunk)}return new File(chunks,item.name,{type})}finally{for(const bytes of chunks)bytes.fill(0)}}
+  if(header){await vault.projects.assertLibraryKey(header.alias);if(header.bytes>25*1024*1024)throw Error('Studio input file exceeds 25 MB');const chunks:Uint8Array<ArrayBuffer>[]=[];const type=item.origin==='image'?(await vault.assets.info(header)).mime:item.mime;try{for await(const chunk of vault.assets.read(item.key!)){signal.throwIfAborted();await vault.projects.assertSession(id);await vault.projects.assertLibraryKey(header.alias);chunks.push(chunk)}return new File(chunks,item.name,{type})}finally{for(const bytes of chunks)bytes.fill(0)}}
   const {bytes}=await readSessionResource(id,item);try{return new File([Uint8Array.from(bytes)],item.name,{type:item.mime})}finally{bytes.fill(0)}
 }
-async function dataURL(input:File){const bytes=new Uint8Array(await input.arrayBuffer());try{let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return 'data:'+input.type+';base64,'+btoa(text)}finally{bytes.fill(0)}}
+const file = studioSourceFile
+export async function dataURL(input:File){const bytes=new Uint8Array(await input.arrayBuffer());try{let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return 'data:'+input.type+';base64,'+btoa(text)}finally{bytes.fill(0)}}
 export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,context:(id?:string)=>Promise<string>,assert:(id:string)=>Promise<unknown>,unique:(id:string,input:unknown,work:()=>Promise<unknown>)=>Promise<unknown>,locked=false){
   const background = localMCPBackgroundAllowed(grant)
   const catalogOnly = locked && !background
@@ -228,6 +234,9 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
         const audioRefs = queuedAudio ? audioQueueCapabilities(selected).references : undefined
         if (queuedAudio && 'reference_audio_urls' in options) throw Error('Upload audio files with app_upload, and use references.reference_audio_urls for their workspace paths.')
         if (input.action === 'quote' && queuedAudio && input.references) throw Error('Audio quotes take pricing options only. Attach references when validating or generating.')
+        const muse = kind === 'video' && museVideoMode(input.model)
+        let sourceSeconds: number | undefined
+        const clipSeconds: number[] = []
         let size = 0
         for (const [key, paths] of Object.entries(input.references || {})) {
           if (!paths) continue
@@ -238,14 +247,25 @@ export function applicationStudioTool(grant:LocalMCPGrant,signal:AbortSignal,con
           for (const path of Array.isArray(paths) ? paths : [paths]) {
             const source = await file(grant,id, path, signal)
             size += source.size
-            if (size > (audioRefs?.combinedMaxBytes ?? 24 * 1024 * 1024)) throw Error('Combined reference files exceed the request limit.')
+            if (size > (audioRefs?.combinedMaxBytes ?? (kind === 'video' ? 50 : 24) * 1024 * 1024)) throw Error('Combined reference files exceed the request limit.')
             if (audioRefs) {
               if (!source.type.startsWith('audio/') || source.size > audioRefs.maxBytes) throw Error('Each audio reference must be an audio file up to 10 MB.')
               validateVoiceDuration(await voiceFileDuration(source, signal), 0, audioRefs.maxSeconds)
             }
+            if (muse && (key === 'video_url' || key === 'reference_video_urls')) {
+              if (!source.type.startsWith('video/')) throw Error('Expected a video for ' + key)
+              const seconds = await videoFileDuration(source, signal)
+              if (key === 'video_url') sourceSeconds = seconds
+              else clipSeconds.push(seconds)
+            }
+            if (muse && input.action === 'quote') continue
             values.push(await dataURL(source))
           }
-          options[key] = Array.isArray(paths) ? values : values[0]
+          if (values.length) options[key] = Array.isArray(paths) ? values : values[0]
+        }
+        if (muse && (sourceSeconds !== undefined || clipSeconds.length)) {
+          const timing = videoQuoteDurations(input.model, sourceSeconds ?? Number(options.input_duration), clipSeconds)
+          if (input.action === 'quote') Object.assign(options, timing)
         }
         const needsSource = kind === 'transcription' || kind === 'voice-conversion'
         if (input.filePath && !needsSource) throw Error('This category does not accept filePath; consult the model details for the correct reference field.')

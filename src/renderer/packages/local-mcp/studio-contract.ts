@@ -1,4 +1,4 @@
-import { audioQueueCapabilities, videoInputs, videoReferenceLimits, videoWorkflows } from '@shared/providers/definitions/models/venice/media-capabilities'
+import { audioQueueCapabilities, museVideoMode, videoInputs, videoReferenceLimits, videoWorkflows } from '@shared/providers/definitions/models/venice/media-capabilities'
 import type { MediaCatalogItem, MediaKind } from '@shared/providers/definitions/models/venice/media'
 import { supportsElevenLabsLibrary } from '@shared/providers/definitions/models/venice/voice-library'
 import { topazVideoControls } from '@shared/providers/definitions/models/venice/topaz-video'
@@ -12,7 +12,8 @@ const docs = 'https://docs.venice.ai/api-reference/endpoint/'
 
 export const studioWorkflow = {
   discover: 'Call venice_studio with action catalog and the desired kind, then action describe with the exact kind and model ID.',
-  attach: 'Upload local files with app_upload. Use its workspace paths in referencePaths, references or filePath as described by the model.',
+  raw: 'When enabled, venice_raw accepts method, path, body and request_id for writes. venice_raw_transport exposes the local HTTP bridge. Requires Venice, automatic privacy and Expose direct Venice API requests on the endpoint.',
+  attach: 'Reuse a generated file via the path returned by app_resources list with generationId, before cleanup. Upload local files with app_upload. Use the returned paths or resource IDs in references or filePath, and workspace paths in referencePaths as described by the model.',
   generate: 'Validate the proposed inputs, then use generate with a unique request_id. Paid requests may require owner approval.',
   retrieve: 'Use the returned id and kind with wait or status. List files by generationId when ready, then read using items[].id as resourceId. Decode base64 as binary and reuse the returned version and nextOffset until nextOffset is null. Verify the full file SHA-256 before cleanup.',
   cleanup: 'Use app_cleanup to remove temporary local workspaces and results after retrieval. Use cleanup_remote for a supported queued job.',
@@ -69,7 +70,17 @@ export function describeStudioMedia(kind: MediaKind, model: MediaCatalogItem, en
       outputFormats: audioFormats(model),
       referenceParameter: audio.references ? 'references.reference_audio_urls. Use @Audio1, @Audio2 in prompt. Omit preset voice.' : undefined,
       quoteOptions: [...(audio.duration.supported ? ['duration_seconds'] : []), ...(spec.pricing?.per_thousand_characters ? ['character_count'] : [])] },
-    video: video && { inputs: video, referenceLimits: videoReferenceLimits(model), workflows: videoWorkflows(model), negativePrompt: videoSupportsNegativePrompt(model),
+    video: video && {
+      ...(museVideoMode(model.id) ? { guidance: 'Follow video.inputs and video.referenceLimits for Studio. Raw catalog metadata may omit Muse references. Quote verifies pricing only. Use venice_raw if granted to inspect native API validation.' } : {}),
+      inputs: video, referenceLimits: videoReferenceLimits(model), workflows: videoWorkflows(model), negativePrompt: videoSupportsNegativePrompt(model),
+      quoteOptions: ['duration', 'resolution', 'aspect_ratio', 'input_duration', 'reference_video_total_duration'],
+      ...(museVideoMode(model.id) === 'edit' || museVideoMode(model.id) === 'extend' ? {
+        quoteExample: { action: 'quote', kind: 'video', model: model.id, options: { duration:'10s', resolution:'720p', aspect_ratio:'16:9', input_duration:5,
+          ...(museVideoMode(model.id) === 'edit' ? { reference_video_total_duration:10 } : {}) } },
+        source: 'references.video_url (required for generation). For quote supply options.input_duration in seconds or attach the source.',
+        additionalClips: museVideoMode(model.id) === 'edit' ? 'references.reference_video_urls: up to four additional clips, minimum 4s each, 30 seconds including source. reference_video_total_duration excludes the source.' : undefined,
+      } : {}),
+      ...(museVideoMode(model.id) === 'reference' ? { referenceGuide: 'Use references.reference_image_urls (1–20) plus optional references.reference_audio_urls (up to 5 voice or music clips, first 30 seconds each). No separate starting frame.' } : {}),
       durations: supportedValues(model, 'durations', 'duration', 'durationOptions'), resolutions: supportedValues(model, 'resolutions', 'resolution'),
       aspectRatios: supportedValues(model, 'aspectRatios', 'aspect_ratios', 'aspect_ratio'),
       enhancement: enhancement && { ...enhancement, source: 'references.video_url',

@@ -75,7 +75,7 @@ async function handleDefaultMobileRequest(
         `Status Code ${response.status}`,
         errorBody,
         response.status,
-        undefined,
+        response.headers.get('x-request-id') || response.headers.get('x-venice-request-id') || undefined,
         response.headers.get('retry-after') ?? undefined
       )
     }
@@ -111,7 +111,7 @@ async function handleDefaultMobileRequest(
       `Status Code ${response.status}`,
       rawData,
       response.status,
-      undefined,
+      responseHeaders.get('x-request-id') || responseHeaders.get('x-venice-request-id') || undefined,
       responseHeaders.get('retry-after') ?? undefined
     )
   }

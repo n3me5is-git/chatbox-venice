@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { readMediaBytes } from './media'
-import { veniceApiBase, veniceHttpMethods, veniceHttpReadOnly, veniceInferencePath } from '../../../../venice-http'
+import { veniceHttpBodyLimit, veniceApiBase, veniceHttpMethods, veniceHttpReadOnly, veniceInferencePath } from '../../../../venice-http'
 const field = z.string().regex(/^[A-Za-z0-9_.-]{1,80}$/)
 const file = z.object({
   field, name: z.string().regex(/^[\w .()\-]{1,160}$/),
@@ -37,7 +37,14 @@ export function veniceRawReview(input: VeniceRawInput) {
   return [input.method + ' ' + url.pathname + url.search, detail.slice(0, 4000)].filter(Boolean).join('\n')
 }
 
-export async function callVeniceRaw(input: VeniceRawInput, apiKey: string, signal?: AbortSignal, request = fetch) {
+function sanitizeProviderError(text: string, key: string) {
+  return text.replaceAll(key, '[redacted]')
+    .replace(/(?:Bearer\s+|VENICE_INFERENCE_KEY_)[a-zA-Z0-9._-]+/gi, '[redacted]')
+    .replace(/data:[^\s,]*;base64,[a-zA-Z0-9+/=]+/gi, '[media]')
+    .replace(/https?:\/\/[^\s?]+\?[^\s]+/gi, '[signed link]')
+}
+
+export async function callVeniceRaw(input: VeniceRawInput, apiKey: string, signal?: AbortSignal, request = fetch, workspaceFiles = false) {
   const url = veniceRawUrl(input)
   if (input.body !== undefined && input.multipart || veniceHttpReadOnly(input.method) && (input.body !== undefined || input.multipart)) {
     throw Error('GET and HEAD have no body. Select JSON or multipart for a write.')
@@ -57,21 +64,31 @@ export async function callVeniceRaw(input: VeniceRawInput, apiKey: string, signa
   } else if (input.body !== undefined) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(input.body)
-    if (!body || new TextEncoder().encode(body).length > 6 * 1024 * 1024) throw Error('Venice raw request exceeds the size limit')
+    if (!body || new TextEncoder().encode(body).length > (workspaceFiles ? veniceHttpBodyLimit(input.path, 'application/json') : 6 * 1024 * 1024)) throw Error('Venice raw request exceeds the size limit')
   }
   const timeout = AbortSignal.timeout(90_000)
   const response = await request(url, { method: input.method, headers, body, redirect: 'error', credentials: 'omit',
     referrerPolicy: 'no-referrer', signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
   const mimeType = (response.headers.get('content-type') ?? 'application/octet-stream').split(';')[0].trim().toLowerCase()
-  const result = { status: response.status, ok: response.ok, mimeType }
+  const requestId = response.headers.get('x-request-id') || response.headers.get('x-venice-request-id')
+  const result = { status: response.status, ok: response.ok, mimeType, ...(requestId && /^[a-zA-Z0-9_.:-]{1,128}$/.test(requestId) ? { requestId } : {}) }
   if (!response.body) return result
   const bytes = await readMediaBytes(response, 6 * 1024 * 1024)
   try {
     if (mimeType.endsWith('/json') || mimeType.endsWith('+json')) {
       const text = new TextDecoder().decode(bytes)
-      try { return { ...result, json: JSON.parse(text) as unknown } } catch { return { ...result, text } }
+      try {
+        const json: unknown = JSON.parse(text, response.ok ? undefined : (name, value) => {
+          if (/^(?:authorization|api[_-]?key|token|prompt|input|body|request|base64|headers|cookie|secret|password)$/i.test(name)) return '[redacted]'
+          return typeof value === 'string' ? sanitizeProviderError(value, apiKey) : value
+        })
+        return { ...result, json }
+      } catch { return { ...result, text: response.ok ? text : sanitizeProviderError(text, apiKey) } }
     }
-    if (mimeType.startsWith('text/')) return { ...result, text: new TextDecoder().decode(bytes) }
+    if (mimeType.startsWith('text/') || !response.ok) {
+      const text = new TextDecoder().decode(bytes)
+      return { ...result, text: response.ok ? text : sanitizeProviderError(text, apiKey) }
+    }
     let raw = ''
     for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192))
     return { ...result, base64: btoa(raw) }

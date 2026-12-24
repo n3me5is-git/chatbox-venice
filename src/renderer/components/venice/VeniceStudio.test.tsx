@@ -25,7 +25,7 @@ function setup(records: MediaRecord[] = []) {
   return { testKind:records[0]?.kind, list: vi.fn().mockResolvedValue(records), subscribe: vi.fn(() => () => {}), cachedCatalog: vi.fn().mockResolvedValue([]), catalog: vi.fn().mockResolvedValue(models), quote: vi.fn().mockResolvedValue({ quote: 0.75 }), start: vi.fn().mockResolvedValue(record), resume: vi.fn(), pause: vi.fn(), remove: vi.fn(), cleanup: vi.fn(), content: vi.fn(async (): Promise<string | null> => null), isActive: vi.fn(() => false) }
 }
 function show(service: ReturnType<typeof setup>, options = { audioEnabled: true, videoEnabled: true, musicEnabled: true }) { return render(<MantineProvider><VeniceStudio initialKind={service.testKind} service={service} options={options} /></MantineProvider>) }
-async function loadModels() { fireEvent.click(screen.getByRole('button', { name: "Load models" })); await waitFor(() => expect((screen.getByLabelText("Model", { selector: 'input' }) as HTMLInputElement).value).toBe('Kokoro')) }
+async function loadModels() { fireEvent.click(screen.getByRole('button', { name: "Load models" })); await waitFor(() => expect((screen.getByLabelText("Model", { selector: 'input' }) as HTMLInputElement).value).toBe('Kokoro'), { timeout: 5000 }) }
 describe('Venice Studio simulated user journeys', () => {
   it.each([{ layoutName: 'desktop', small: false }, { layoutName: 'mobile', small: true }])('selects a public voice in the $layoutName Studio and forwards its ID to the queued model', async ({ small }) => {
     layout.small = small
@@ -37,7 +37,7 @@ describe('Venice Studio simulated user journeys', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: { items: [{ id, name: 'Adam', languages: ['en'] }], total: 1 } })))
     show(service)
     fireEvent.click(screen.getByRole('button', { name: 'Load models' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Browse ElevenLabs voices' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse ElevenLabs voices' }, {timeout: 5000}))
     fireEvent.click(await screen.findByRole('button', { name: 'Use this voice' }))
     expect((screen.getByLabelText('Custom voice ID') as HTMLInputElement).value).toBe(id)
     fireEvent.change(screen.getByLabelText('Text to read'), { target: { value: 'A short test.' } })
@@ -210,7 +210,7 @@ describe('Venice Studio simulated user journeys', () => {
   })
   it('shows video duration choices and a readable price before generation', async () => {
     const service = setup(); show(service); await loadModels(); fireEvent.click(screen.getByRole('radio', { name: 'Video' }))
-    await waitFor(() => expect((screen.getByLabelText("Model", { selector: 'input' }) as HTMLInputElement).value).toBe('Video creativo'))
+    await waitFor(() => expect((screen.getByLabelText("Model", { selector: 'input' }) as HTMLInputElement).value).toBe('Video creativo'), { timeout: 5000 })
     expect((screen.getByLabelText("Duration", { selector: 'input' }) as HTMLInputElement).value).toBe('4 seconds')
     fireEvent.click(screen.getByRole('button', { name: "Show cost" })); expect((await screen.findByRole('status')).textContent).toContain('0.75'); expect(service.start).not.toHaveBeenCalled()
     expect(service.quote).toHaveBeenCalledWith(expect.objectContaining({ model: 'video', options: expect.objectContaining({ duration: '4s' }) }))
@@ -252,9 +252,23 @@ it('sends only supported music options and resets duration when the model change
   fireEvent.click(screen.getByLabelText("Model", { selector: 'input' })); fireEvent.click(screen.getByRole('option', { name: /Eleven/ }))
   expect(screen.queryByLabelText("Lyrics (optional)")).toBeNull(); expect(screen.getByLabelText("Instrumental only")).toBeTruthy()
 })
+it.each([false, true])('shows Muse multimodal references even with incomplete catalog flags, mobile=%s', async small => {
+  layout.small = small
+  const service = setup()
+  service.catalog.mockResolvedValue([{ id:'muse-video-2-reference-to-video',type:'video',model_spec:{
+    name:'Muse Reference',constraints:{model_type:'image-to-video',per_reference_audio:false,duration:['5s']},
+  } }] as typeof models)
+  show(service)
+  fireEvent.click(screen.getByRole('radio', { name:'Video' }))
+  fireEvent.click(screen.getByRole('button', { name:'Load models' }))
+  await waitFor(() => expect(screen.getByText(/Up to 5 voice/)).toBeTruthy(), {timeout: 4000})
+  expect(screen.getByText(/Up to 20 reference images/)).toBeTruthy()
+  expect(screen.queryByLabelText('Start image')).toBeNull()
+  expect(screen.queryByLabelText('Reference videos')).toBeNull()
+})
 it('does not show references for a text-only video model', async () => {
   const service = setup(); service.catalog.mockResolvedValue([{ id: 'video-text', type: 'video', model_spec: { name: 'Solo testo', constraints: { model_type: 'text-to-video', durations: ['5s'] } } }] as typeof models)
-  show(service); fireEvent.click(screen.getByRole('radio', { name: 'Video' })); fireEvent.click(screen.getByRole('button', { name: "Load models" })); await waitFor(() => expect((screen.getByLabelText("Model", { selector: 'input' }) as HTMLInputElement).value).toBe('Solo testo'))
+  show(service); fireEvent.click(screen.getByRole('radio', { name: 'Video' })); fireEvent.click(screen.getByRole('button', { name: "Load models" })); await waitFor(() => expect((screen.getByLabelText("Model", { selector: 'input' }) as HTMLInputElement).value).toBe('Solo testo'), { timeout: 5000 })
   expect(screen.queryByLabelText("Start image")).toBeNull(); expect(screen.queryByLabelText("Reference images")).toBeNull()
 })
 

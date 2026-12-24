@@ -94,7 +94,7 @@ async function doRequest(url: string, options: RequestOptions): Promise<Response
         `Status Code ${res.status}`,
         err ?? undefined,
         res.status,
-        undefined,
+        res.headers.get('x-request-id') || res.headers.get('x-venice-request-id') || undefined,
         res.headers.get('retry-after') ?? undefined
       )
     }
