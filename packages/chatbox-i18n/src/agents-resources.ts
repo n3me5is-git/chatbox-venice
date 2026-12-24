@@ -1,4 +1,9 @@
 export const agentsItalian = {
+  'Each Muse Video 2 Edit clip must last at least 4 seconds.': 'Ogni clip di Muse Video 2 Edit deve durare almeno 4 secondi.',
+  'Up to 5 voice or music clips with a reference image. Only the first 30 seconds of each clip are used.': 'Fino a 5 clip vocali o musicali insieme a un’immagine di riferimento. Si usano i primi 30 secondi di ogni clip.',
+  'Add up to four more videos. The source and references together can last up to 30 seconds.': 'Aggiungi fino a quattro video. Il sorgente e i riferimenti insieme possono durare al massimo 30 secondi.',
+  'Muse Video 2 accepts up to 30 seconds of input video including the source.': 'Muse Video 2 accetta al massimo 30 secondi di video, sorgente incluso.',
+  'Provide input_duration in seconds or attach a source video.': 'Specifica input_duration in secondi o allega il video sorgente.',
   'Agent': 'Agente',
   'Caller': 'Chiamante',
   'Instructions': 'Istruzioni',

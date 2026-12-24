@@ -1,5 +1,6 @@
 import { mediaEnabled, type MediaCatalogItem, type MediaInput } from '@shared/providers/definitions/models/venice/media'
-import { audioQueueCapabilities, videoInputs, videoReferenceLimits } from '@shared/providers/definitions/models/venice/media-capabilities'
+import { videoFileDuration } from '@/packages/video-file'
+import { audioQueueCapabilities, museVideoMode, videoQuoteDurations, videoInputs, videoReferenceLimits } from '@shared/providers/definitions/models/venice/media-capabilities'
 import { mediaReferenceFields, type MediaSourceInput } from '@shared/providers/definitions/models/venice/tools'
 import { audioReferenceURLs, voiceFileDuration } from '@/packages/voice-file'
 import { forkT as ft } from '@/i18n/fork'
@@ -39,6 +40,9 @@ export async function prepareChatMediaInput(
     image_url: inputs.start, end_image_url: inputs.end, video_url: inputs.video, audio_url: inputs.audioInput,
     reference_image_urls: inputs.references, reference_video_urls: inputs.referenceVideos, reference_audio_urls: inputs.referenceAudio,
   }
+  const muse = request.kind === 'video' && museVideoMode(model.id)
+  let sourceDuration: number | undefined
+  const clips: number[] = []
   let total = 0
   for (const key of mediaReferenceFields) {
     const selection = references[key]
@@ -57,8 +61,20 @@ export async function prepareChatMediaInput(
     total += files.reduce((sum, file) => sum + file.size, 0)
     if (total > 50 * MiB) throw Error(ft('The combined source files exceed 50 MiB.'))
     names.push(...files.map(file => file.name))
+    if (muse && type === 'video') {
+      for (const file of files) {
+        const duration = await videoFileDuration(file, request.signal)
+        if (key === 'video_url') sourceDuration = duration
+        else clips.push(duration)
+      }
+    }
+    if (muse && action === 'quote') continue
     const urls = queueAudio ? await audioReferenceURLs(files, queueAudio, request.signal) : await Promise.all(files.map(readVeniceFileDataUrl))
     referenceOptions[key] = multiple ? urls : urls[0]
+  }
+  if (muse && sourceDuration !== undefined) {
+    const timing = videoQuoteDurations(model.id, sourceDuration, clips)
+    if (action === 'quote') Object.assign(referenceOptions, timing)
   }
   request.signal?.throwIfAborted()
   return { referenceOptions, names }

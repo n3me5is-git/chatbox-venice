@@ -1,4 +1,4 @@
-import { mediaCategory, supportsMediaKind,validateAudioQuote,validateMediaRequest } from './media-capabilities'
+import { museVideoMode, mediaCategory, supportsMediaKind,validateAudioQuote,validateMediaRequest } from './media-capabilities'
 import { privacyAllowed, requireModelPrivacy } from './privacy'
 import { v4 as uuid } from 'uuid'
 import type { RequestAdapter } from '../../../../types/adapters'
@@ -101,7 +101,17 @@ export class VeniceMediaService {
     const form = body instanceof FormData
     const response = await this.request({ url: config.origin + path, method: body === undefined ? 'GET' : 'POST', useProxy: false, retry: 0, signal,
       headers: { Authorization: `Bearer ${config.apiKey}`, ...(form ? {} : { 'Content-Type': 'application/json' }) }, body: body === undefined ? undefined : form ? body : JSON.stringify(body) })
-    if (!response.ok) { const {responseFailureReason}=await import('./failure-reason');throw new Error(`Venice ${path} failed (HTTP ${response.status}): ${await responseFailureReason(response)}. No paid request was retried.`) }
+    .catch((error: unknown) => {
+      // The desktop and mobile request adapters throw on HTTP errors before returning a Response.
+      const api = error as { statusCode?: number; responseBody?: string; requestId?: string }
+      if (!api?.statusCode || api.statusCode < 400 || api.statusCode > 599 || typeof api.responseBody !== 'string') throw error
+      return new Response(api.responseBody, { status: api.statusCode, headers: api.requestId && /^[a-zA-Z0-9_.:-]{1,128}$/.test(api.requestId) ? { 'x-request-id': api.requestId } : {} })
+    })
+    if (!response.ok) {
+      const { responseFailureReason } = await import('./failure-reason')
+      const requestId = response.headers.get('x-request-id') || response.headers.get('x-venice-request-id')
+      throw new Error(`Venice ${path} failed (HTTP ${response.status}): ${await responseFailureReason(response)}${requestId && /^[a-zA-Z0-9_.:-]{1,128}$/.test(requestId) ? ' [request ID ' + requestId + ']' : ''}. No paid request was retried.`)
+    }
     return response
   }
   async cachedCatalog(): Promise<MediaCatalogItem[]> {
@@ -131,12 +141,27 @@ export class VeniceMediaService {
     const config = this.config()
     if (config.options.privacyFilter && config.options.privacyFilter !== 'all') requireModelPrivacy((await this.cachedCatalog()).find(model => model.id === input.model)?.model_spec, config.options.privacyFilter)
     if (!['video', 'music', 'sound-effects', 'voice-conversion'].includes(input.kind) && !(input.kind==='speech' && (await this.cachedCatalog()).some(item=>item.id===input.model&&item.type==='music'&&mediaCategory(item)==='speech'))) throw new Error('Quotes are available for queued media models')
-    const allowed = input.kind === 'video' ? ['duration', 'aspect_ratio', 'resolution', 'audio', 'video_url', 'upscale_factor', 'enhancement_model', 'target_fps', 'slowdown_factor', 'reference_video_total_duration'] : ['duration_seconds', 'character_count']
+    const allowed = input.kind === 'video' ? ['duration', 'aspect_ratio', 'resolution', 'audio', 'video_url', 'image_url', 'input_duration', 'hdr', 'draft', 'draft_task_id', 'upscale_factor', 'enhancement_model', 'target_fps', 'slowdown_factor', 'reference_video_total_duration'] : ['duration_seconds', 'character_count']
     const merged = mergeExtraBody({ model: input.model }, input.options || {})
     if (typeof merged.model !== 'string' || !merged.model.trim()) throw new Error('Choose a model')
     const body: Record<string, unknown> = { model: merged.model }
     requireModelPrivacy((await this.cachedCatalog()).find(model => model.id === body.model)?.model_spec, config.options.privacyFilter)
     for (const key of allowed) if (merged[key] !== undefined) body[key] = merged[key]
+    if (input.kind === 'video') {
+      for (const [key, max] of [['input_duration', 30], ['reference_video_total_duration', 150]] as const) {
+        const value = body[key]
+        if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max)) {
+          throw Error(key + ' must be a number in seconds from 0 to ' + max)
+        }
+      }
+    }
+    const mode = museVideoMode(body.model as string)
+    if (mode === 'edit' || mode === 'extend') {
+      if (!body.input_duration && !body.video_url) throw Error('Provide input_duration in seconds or attach a source video.')
+      if (Number(body.input_duration ?? 0) + Number(body.reference_video_total_duration ?? 0) > 30) {
+        throw Error('Muse Video 2 accepts up to 30 seconds of input video including the source.')
+      }
+    }
     const known = (await this.cachedCatalog()).find(model => model.id === body.model)
     if ((input.kind === 'music' || input.kind === 'sound-effects' || input.kind==='speech') && known) {
       if (body.character_count === undefined && known.model_spec?.pricing?.per_thousand_characters) body.character_count = input.prompt.length

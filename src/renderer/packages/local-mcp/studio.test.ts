@@ -2,13 +2,14 @@ import {beforeEach,expect,it,vi} from 'vitest'
 import {defaultLocalMCPPermissions,LocalMCPApplicationSchema,type LocalMCPGrant} from '@shared/local-mcp'
 import type { VoiceHandle } from '@shared/providers/definitions/models/venice/media'
 const state=vi.hoisted(()=>({approve:vi.fn(),start:vi.fn(),getRecord:vi.fn(),media:vi.fn(),catalog:vi.fn(),rows:[] as any[],voices:[] as VoiceHandle[],options:{} as Record<string,unknown>}))
-vi.mock('@/packages/venice/service',()=>({veniceConfiguration:()=>({apiKey:'SENTINEL_KEY',options:{enabled:true,audioEnabled:true,videoEnabled:true,musicEnabled:true,showOtherModels:true,...state.options}}),veniceMediaService:{catalog:state.catalog,start:(...args:any[])=>state.media(...args),list:async()=>state.rows,listVoices:async()=>state.voices,waitFor:vi.fn(async()=>({timedOut:true}))}}))
+vi.mock('@/packages/venice/service',()=>({veniceConfiguration:()=>({apiKey:'SENTINEL_KEY',options:{enabled:true,audioEnabled:true,videoEnabled:true,musicEnabled:true,showOtherModels:true,...state.options}}),veniceMediaService:{quote:async (request:any)=>request.options,catalog:state.catalog,start:(...args:any[])=>state.media(...args),list:async()=>state.rows,listVoices:async()=>state.voices,waitFor:vi.fn(async()=>({timedOut:true}))}}))
 vi.mock('@/stores/imageGenerationActions',()=>({getImageGenerationService:()=>({start:(...args:any[])=>state.start(...args),getRecord:state.getRecord})}))
 vi.mock('@/packages/image-model-catalog',()=>({providerImageModelsQueryOptions:()=>({})}))
 vi.mock('@/stores/queryClient',()=>({queryClient:{fetchQuery:async()=>[{modelId:'qwen-image-edit',displayName:'Qwen Image Edit',vendorMetadata:{privacy:'private'}}]}}))
-vi.mock('@/packages/session-resources/files',()=>({sessionFiles:{}}))
+vi.mock('@/packages/session-resources/files',()=>({sessionFiles:{index:async()=>({toolsEnabled:true})}}))
+vi.mock('@/packages/video-file',()=>({videoFileDuration:async()=>5}))
 vi.mock('@/packages/voice-file',()=>({voiceFileDuration:async()=>5,validateVoiceDuration:vi.fn()}))
-vi.mock('@/packages/session-resources/service',()=>({listSessionResources:async()=>({items:[{id:'source',path:'input/ref.png',name:'ref.png',mime:'image/png'},{id:'audio',path:'input/audio.wav',name:'audio.wav',mime:'audio/wav'}]}),readSessionResource:async()=>({bytes:new Uint8Array([1,2,3])})}))
+vi.mock('@/packages/session-resources/service',()=>({listSessionResources:async()=>({items:[{id:'clip',path:'input/source.mp4',name:'source.mp4',mime:'video/mp4'},{id:'source',path:'input/ref.png',name:'ref.png',mime:'image/png'},{id:'audio',path:'input/audio.wav',name:'audio.wav',mime:'audio/wav'}]}),readSessionResource:async()=>({bytes:new Uint8Array([1,2,3])})}))
 vi.mock('@/packages/vault/runtime',()=>({vaultRuntimeFor:()=>({projects:{assertSession:async()=>{},sessionScope:async()=>null},assets:{header:async()=>null}})}))
 vi.mock('@/platform',()=>({default:{type:'desktop'}}))
 vi.mock('./model-approval',()=>({requestExternalModelApproval:(...args:any[])=>state.approve(...args)}))
@@ -20,6 +21,14 @@ async function run(input:any,g=grant(),locked=false){
  const {asSchema}=await import('ai'),checked=await asSchema(member.inputSchema).validate!(input);if(!checked.success)throw Error('Invalid input');return member.execute!(checked.value,{toolCallId:'test',messages:[],context:{}})
 }
 beforeEach(()=>{vi.clearAllMocks();state.rows=[];state.options={};state.catalog.mockResolvedValue([{id:'asr-one',type:'asr'},{id:'tts-one',type:'tts',model_spec:{privacy:'private'}}]);state.approve.mockResolvedValue(true);state.start.mockResolvedValue({recordId:'image-one',completion:Promise.resolve(null)});state.media.mockImplementation(async()=>{const record={id:'audio-one',kind:'transcription',model:'asr-one',status:'ready',text:'Transcript',sessionId:'shadow'};state.rows=[record];return record})})
+it('quotes the source and extra clips without sending their content', async () => {
+  const model = 'muse-video-2-video-to-video'
+  state.catalog.mockResolvedValue([{id:model,type:'video',model_spec:{constraints:{model_type:'video-to-video'}}}])
+  await expect(run({ action:'quote',kind:'video',model,options:{duration:'10s'},
+    references:{video_url:'clip',reference_video_urls:['input/source.mp4','clip']} })).resolves.toEqual({
+    duration:'10s',input_duration:5,reference_video_total_duration:10,
+  })
+})
 it('lists only reusable handles owned by the endpoint after all temporary workspaces have expired', async () => {
   const endpoint = grant()
   const common = { model: 'tts-chatterbox-hd', origin: 'venice', credentialId: 'hash', name: 'Voice', createdAt: 1, expiresAt: Date.now() + 1000 }

@@ -116,6 +116,23 @@ describe('Venice media lifecycle without live APIs', () => {
     expect((await restarted.list())[0]).toMatchObject({ status: 'ready', remoteCleaned: true })
     expect(s.api.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual(['/api/v1/video/retrieve', '/api/v1/video/complete'])
   })
+  it('keeps actionable errors from the throwing request adapter without exposing the request', async () => {
+    const s = setup(async () => { throw Object.assign(new Error('Status Code 400'), { statusCode: 400, requestId: 'v-12',
+      responseBody: JSON.stringify({ error: { message:'Missing seconds', details:{ input_duration:{ _errors:['Required'] } } }, prompt:'secret' }) }) })
+    await expect(s.service.quote({kind:'video',model:'test',prompt:''})).rejects.toThrow(/HTTP 400.*Missing seconds\ninput_duration: Required \[request ID v-12\]/)
+    expect(s.api).toHaveBeenCalledOnce()
+  })
+  it.each(['video-to-video', 'extend-video'])('quotes Muse %s with input billing seconds', async variant => {
+    const model = 'muse-video-2-' + variant
+    const options = { duration: '10s', input_duration: 5, ...(variant === 'video-to-video' ? { reference_video_total_duration: 10 } : {}) }
+    const s = setup(async (path, body) => {
+      expect(path).toBe('/video/quote')
+      expect(body).toEqual({ model, ...options })
+      return json({ quote: 1 })
+    })
+    await s.service.quote({ kind: 'video', model, prompt: '', options })
+    expect(s.api).toHaveBeenCalledOnce()
+  })
   it('uses the effective vendor model and options for quotes without creating a job', async () => {
     const s = setup(async (path, body) => { expect(path).toBe('/video/quote'); expect(body).toEqual({ model: 'actual-model', duration: '10s', audio: false }); return json({ quote: 1 }) })
     await s.service.quote({ kind: 'video', model: 'local-alias', prompt: 'private', options: { model: 'actual-model', duration: '10s', audio: false, prompt: 'not-in-quote' } })

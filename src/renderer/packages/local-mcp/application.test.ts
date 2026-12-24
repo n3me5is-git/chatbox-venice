@@ -18,6 +18,8 @@ vi.mock('./backend',()=>{
 vi.mock('./knowledge',()=>({applicationKnowledgeTools:async()=>({knowledge_document:tool({inputSchema:z.object({collectionId:z.number(),fileId:z.number()}).strict(),execute:async()=>({text:'Scoped knowledge source'})})})}))
 vi.mock('./conversation',()=>({applicationConversationTool:()=>tool({inputSchema:z.object({}),execute:async()=>({sent:true})})}))
 vi.mock('./studio',()=>({
+  studioSourceFile: async (_grant: unknown, _id: string, path: string) => new File([path], 'clip.mp4', {type: 'video/mp4'}),
+  dataURL: async (file: File) => 'data:' + file.type + ';base64,' + btoa(await file.text()),
   applicationStudioTool:()=>tool({inputSchema:z.object({action:z.enum(['catalog','describe','generate'])}),execute:async()=>({studio:true})}),
   applicationVoiceLibraryTool:()=>tool({inputSchema:z.object({action:z.enum(['search','preview'])}),execute:async()=>({voices:[]})}),
 }))
@@ -70,6 +72,39 @@ it('router exposes only model/Studio/transfer tools, rejects a chat API and keep
   await expect(call(g,'app_model',{provider:'venice'})).rejects.toThrow('arguments')
   await call(g,'app_model',{provider:'venice',request_id:'paid'})
   expect(state.call).toHaveBeenCalledWith(expect.objectContaining({arguments:{provider:'venice'},grant:expect.objectContaining({sessionId:'created-1'})}),expect.any(AbortSignal))
+})
+it('returns structured validation errors and request IDs without exposing credentials or media', async () => {
+  const g = grant('router')
+  g.application!.veniceRaw = true
+  g.application!.automaticStudio = true
+  state.live = [g]
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    detail: [{ loc:['body','video_url'], msg:'Invalid data:video/mp4;base64,AAAA', input:'private' }],
+    request: { prompt:'private' }, error:'test-secret'
+  }, { status:400,headers:{ 'x-request-id':'v-012' } }))
+  try {
+    const result = await call(g, 'venice_raw', {method:'POST',path:'/video/quote',body:{model:'future'},request_id:'quote-02'})
+    expect(result).toMatchObject({status:400,requestId:'v-012',json:{ detail:[{loc:['body','video_url'],msg:'Invalid [media]'}] }})
+    expect(JSON.stringify(result)).not.toMatch(/test-secret|private|AAAA/)
+  } finally { send.mockRestore() }
+})
+it('maps raw workspace files only with permission and preserves ordered references', async () => {
+  const g = grant('router')
+  g.application!.veniceRaw = true
+  g.application!.automaticStudio = true
+  state.live = [g]
+  const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ result: 'ok' }))
+  const payload = { method: 'POST', endpoint: '/video/queue', request_id: 'scene-2', body: { model: 'future', custom: true },
+    files: { video_url: 'source', reference_video_urls: ['a','b'] } }
+  try {
+    await call(g, 'venice_raw', payload)
+    expect(JSON.parse(String(send.mock.calls[0][1]?.body))).toEqual({ ...payload.body, video_url: 'data:video/mp4;base64,c291cmNl',
+      reference_video_urls: ['data:video/mp4;base64,YQ==','data:video/mp4;base64,Yg=='] })
+    await call(g, 'venice_raw', payload)
+    g.permissions.readFiles = false
+    await expect(call(g, 'venice_raw', { ...payload, request_id: 'blocked' })).rejects.toThrow('permission')
+    expect(send).toHaveBeenCalledOnce()
+  } finally { send.mockRestore() }
 })
 it('keeps voice lookup and authorized raw inference outside temporary workspaces', async () => {
   const g = grant('router')
